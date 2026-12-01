@@ -2,7 +2,7 @@
 ### Wave synthesizer for long- and mediumwave 
 ![alt text](https://github.com/radiolab81/AMWaveSynth/blob/main/www/AMWaveSynth_rect.jpg "Logo Title Text 1")
 
-The AMWaveSynth is an environment for generating multiple parallel running AM-modulated radiostations for transmission via an SDR.
+The AMWaveSynth is an environment for generating multiple parallel running AM or AM-Stereo (Motorola C-QUAM) radiostations for transmission via an SDR.
 
 The AMWaveSynth receives the modulation signal as PCM samples over UDP ports (1234 and above), the RF signal containing all radio stations is available as a data stream on port 12345 for further processing or transmission with an SDR transmitter such as the FL2K-device.
 
@@ -56,14 +56,14 @@ AM and C-QUAM channels can be mixed freely.
 
 In the GUIs (`amtxgui.py`, `amtxgui_fltk`) the column *Mode* (AM / C-QUAM) selects the modulation per station. CSV files get an optional 5th column `Modus`/`Mode`; older CSV files without it are loaded as AM. `start_sender.sh` accepts an optional 5th argument per station: `FREQ BW URL PORT [AM|CQUAM]`.
 
-Audio modulation signal can be created with programs like ffmpeg:
+Audio modulation for plain AM stations can be created with programs like ffmpeg in the same way as C-QUAM stations but with `-ac 1` option:
 
 `ffmpeg -re -i URL_station_1  -af "lowpass=f=4500, volume=0.8, acompressor=threshold=-10dB:ratio=4"   -f u8 -ar 25000 -ac 1 udp://127.0.0.1:1234 &`
 
 `ffmpeg -re -i URL station_2  -af "lowpass=f=4500, volume=0.8, acompressor=threshold=-10dB:ratio=4"   -f u8 -ar 25000 -ac 1 udp://127.0.0.1:1235 &`
 
 
-Additionally, there is a multilingual PythonTK user interface for controlling the entire transmission process. Radiostations can be configured by specifying the frequency, audio bandwidth, and playback source (local/remote URL).
+Additionally, there is a multilingual PythonTK user interface for controlling the entire transmission process. Radiostations can be configured by specifying the frequency, audio bandwidth, and playback source (local/remote URL) and mode (AM/C-QUAM).
 
 ![UI1](https://github.com/radiolab81/AMWaveSynth/blob/main/www/UI.jpg "Logo Title Text 1")
 
@@ -79,7 +79,7 @@ Multiple complete configured broadcasting landscapes can be mapped as a CSV file
 
 ![UI4](https://github.com/radiolab81/AMWaveSynth/blob/main/www/modulator_debug.jpg "Logo Title Text 1")
 
-Audio source gain (AGC controlled) and RF-DAC saturation is visible in the modulator console during transmission. The modulator can be easily switched to 10-16 bit wide RF-DACs (see INT32-DSP version). This would easily enable transmissions via STEMLab, Adalm2000, and other DACs (R2R ladder) or to the smisdr project (https://github.com/radiolab81/smisdr)
+Audio source gain (AGC controlled) and RF-DAC saturation is visible in the modulator console during transmission. The modulator can be easily switched to 10-16 bit wide RF-DACs. This would easily enable transmissions via STEMLab, Adalm2000, and other DACs (R2R ladder) or to the smisdr and parlioSDR project (https://github.com/radiolab81/smisdr and https://github.com/radiolab81/parlioSDR)
 
 see start_sender.sh for configuration 
 ```console
