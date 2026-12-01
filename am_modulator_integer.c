@@ -1,5 +1,7 @@
 // Kompilieren: gcc -O3 -march=native am_modulator_integer.c -o am_modulator -lpthread -lm
 // Aufruf: ./am_modulator 1234:603000 1235:828000
+// C-QUAM Stereo: Kanal als port:freq:q angeben, z.B. 1235:828000:q
+//   (q-Kanaele erwarten interleaved u8 Stereo L/R, 25 kSPS pro Kanal: ffmpeg ... -f u8 -ar 25000 -ac 2)
 // sudo fl2k_tcp -a 127.0.0.1 -p 12345 -s 10000000
 
 #define _GNU_SOURCE
@@ -21,6 +23,15 @@
 #define UPSAMPLE_FAC 100     // 2.5 MHz / 25 kHz Audio Rate
 #define LUT_BITS     12      // 12-Bit LUT = 4096 Einträge
 #define LUT_SIZE     (1 << LUT_BITS)
+
+// --- C-QUAM (Motorola) ---
+// I = 1 + m*(L+R)/2 (Hüllkurve, mono-kompatibel), Q = m*(L-R)/2 + Pilot
+// Sendesignal: I * cos(wt + atan2(Q, I))
+#define MOD_INDEX      0.7f   // Modulationsgrad bei Vollaussteuerung (wie AM-Kanäle)
+#define PILOT_DEPTH    0.05f  // 25 Hz Stereo-Pilot, 5 % (Q-Kanal)
+#define PILOT_HZ       25.0
+#define AUDIO_RATE_HZ  25000.0
+#define PILOT_INC      ((uint32_t)(4294967296.0 * PILOT_HZ / AUDIO_RATE_HZ))
 
 // Globale NCO Sinus-Tabelle
 int16_t sine_lut[LUT_SIZE];
@@ -48,6 +59,12 @@ typedef struct {
     int32_t carrier_base_int;
     
     int port;
+
+    // C-QUAM
+    int cquam;                        // 0 = AM, 1 = C-QUAM Stereo
+    int32_t audio_buf_r[AUDIO_CHUNK]; // rechter Kanal (audio_buf = links)
+    uint32_t pilot_phase;             // 25 Hz Pilot-Phasenakkumulator
+    uint32_t phi;                     // aktuelle C-QUAM Phasenablage (Q32)
 } Channel;
 
 // --- SFERICS / BLITZ SIMULATION GLOBALS ---
@@ -141,6 +158,12 @@ void* sferics_receiver(void* arg) {
     return NULL;
 }
 
+static inline void track_level(float f, float *peak, float *mn, float *mx) {
+    if (fabsf(f) > *peak) *peak = fabsf(f);
+    if (f < *mn) *mn = f;
+    if (f > *mx) *mx = f;
+}
+
 int main(int argc, char *argv[]) {
     int bit_depth = 8;
     float sample_rate_msps = 10.0f;
@@ -161,8 +184,10 @@ int main(int argc, char *argv[]) {
         fprintf(stderr, "Optionen:\n");
         fprintf(stderr, "  -b <bits> : 8 (Default), 10, 12, 14, 16 Bit Skalierung\n");
         fprintf(stderr, "  -s <msps> : Ausgangs-Samplerate in MSPS (5, 10 (Default), 12.5, 25)\n");
+        fprintf(stderr, "Kanalformat: port:freq[:q]  (q = C-QUAM Stereo, Eingang u8 interleaved L/R, 25 kSPS)\n");
         fprintf(stderr, "Beispiele:\n");
         fprintf(stderr, "  Default : %s 1234:603000 1235:828000\n", argv[0]);
+        fprintf(stderr, "  C-QUAM  : %s 1234:603000 1235:828000:q\n", argv[0]);
         fprintf(stderr, "  Erweitert: %s -b 16 -s 25.0 1234:603000 1235:828000\n", argv[0]);
         return 1;
     }
@@ -201,6 +226,8 @@ int main(int argc, char *argv[]) {
         
         channels[i].port = atoi(p_str);
         channels[i].freq = atof(f_str);
+        char *m_str = strtok(NULL, ":");
+        channels[i].cquam = (m_str && (m_str[0]=='q' || m_str[0]=='Q' || m_str[0]=='c' || m_str[0]=='C' || m_str[0]=='s' || m_str[0]=='S')) ? 1 : 0;
         channels[i].external_gain = 1.0f;
         free(arg_copy);
 
@@ -267,7 +294,9 @@ int main(int argc, char *argv[]) {
             float current_chunk_peak = 0.0f; 
             int data_present = 0;
 
-            if ((channels[i].head - channels[i].tail) >= AUDIO_CHUNK) {
+            // C-QUAM Kanäle liefern interleaved L/R (2 Bytes pro Audio-Sample)
+            uint32_t need = channels[i].cquam ? 2 * AUDIO_CHUNK : AUDIO_CHUNK;
+            if ((channels[i].head - channels[i].tail) >= need) {
                 data_present = 1;
                 // Lokale Min/Max für diesen EINEN Block
                 float block_min = 0.0f;
@@ -277,16 +306,20 @@ int main(int argc, char *argv[]) {
                     // Wandle 8-Bit unsigned auf signed int32_t (-128 bis 127)
                     int32_t raw_val = (int32_t)channels[i].ring[channels[i].tail++ & (RING_SIZE - 1)] - 128;
                     channels[i].audio_buf[j] = raw_val;
-                    
-                    float raw_f = (float)raw_val / 128.0f;
-                    if (fabsf(raw_f) > current_chunk_peak) current_chunk_peak = fabsf(raw_f);
-                    if (raw_f < block_min) block_min = raw_f;
-                    if (raw_f > block_max) block_max = raw_f;
+                    track_level((float)raw_val / 128.0f, &current_chunk_peak, &block_min, &block_max);
+                    if (channels[i].cquam) {
+                        int32_t raw_r = (int32_t)channels[i].ring[channels[i].tail++ & (RING_SIZE - 1)] - 128;
+                        channels[i].audio_buf_r[j] = raw_r;
+                        track_level((float)raw_r / 128.0f, &current_chunk_peak, &block_min, &block_max);
+                    }
                 }
                 // Nur bei echten Daten die "Anzeige-Variablen" aktualisieren
                 channels[i].last_min_in = block_min;
                 channels[i].last_max_in = block_max;
-            } else { memset(channels[i].audio_buf, 0, sizeof(channels[i].audio_buf)); }
+            } else {
+                memset(channels[i].audio_buf, 0, sizeof(channels[i].audio_buf));
+                memset(channels[i].audio_buf_r, 0, sizeof(channels[i].audio_buf_r));
+            }
 
             // AGC nur nachführen, wenn Daten da waren oder das Signal zu laut war
             // Das verhindert das "Hochlaufen" des Gains in Pausen (Gating)
@@ -320,7 +353,25 @@ int main(int argc, char *argv[]) {
             // Modulationsregister updaten
             for (int i = 0; i < num_transmitters; i++) {
                 // Basis-Trägeramplitude. Dazu addieren wir das skalierte Audio-Signal.
-                channels[i].mod_register = channels[i].carrier_base_int + (channels[i].audio_buf[a] * channels[i].total_gain_int);
+                if (channels[i].cquam) {
+                    // C-QUAM: Hüllkurve I = 1+L+R (mono-kompatibel), Phase = atan2(Q, I)
+                    float l = (float)channels[i].audio_buf[a]   / 128.0f;
+                    float r = (float)channels[i].audio_buf_r[a] / 128.0f;
+                    float sum  = 0.5f * (l + r);
+                    float diff = 0.5f * (l - r);
+                    // 25 Hz Pilotton (5 %) im Q-Kanal, Phase läuft auch bei Audio-Pausen durch
+                    float pilot = PILOT_DEPTH * (float)sine_lut[channels[i].pilot_phase >> (32 - LUT_BITS)] / 32767.0f;
+                    channels[i].pilot_phase += PILOT_INC;
+                    float gi = MOD_INDEX * channels[i].gain;
+                    float I = 1.0f + gi * sum;
+                    float Q = gi * diff + pilot;
+                    channels[i].mod_register = (int32_t)((float)channels[i].carrier_base_int * I);
+                    // Phase in Q32: +-pi <-> +-2^31 (|phi| < pi/2 da I >= 0.3)
+                    channels[i].phi = (uint32_t)(int32_t)(atan2f(Q, I) * (2147483648.0f / (float)M_PI));
+                } else {
+                    channels[i].mod_register = channels[i].carrier_base_int + (channels[i].audio_buf[a] * channels[i].total_gain_int);
+                    channels[i].phi = 0;
+                }
             }
 
             // 2. Das Modulationsregister für den Upsampling-Faktor halten
@@ -332,7 +383,7 @@ int main(int argc, char *argv[]) {
                     channels[i].phase += channels[i].phase_inc;
                     
                     // Träger aus LUT holen
-                    int32_t carrier = sine_lut[channels[i].phase >> (32 - LUT_BITS)];
+                    int32_t carrier = sine_lut[(channels[i].phase + channels[i].phi) >> (32 - LUT_BITS)];
                     
                     // Amplituden-Modulation: Träger * (Basis + Audio)
                     // int64_t Cast verhindert Überlauf bei sehr hohem Gain, Shift >> 15 skaliert zurück
@@ -411,8 +462,8 @@ int main(int argc, char *argv[]) {
             for(int i=0; i < num_transmitters; i++) {
                 float mod_val = (fabsf(channels[i].last_min_in) > channels[i].last_max_in) ? 
                                  fabsf(channels[i].last_min_in) : channels[i].last_max_in;
-                printf("CH %d [%d]: Freq: %7.1f kHz Ext-Gain: %4.2f | (slow AGC) Gain: %4.1fx | Eff. Mod: %5.1f%%\n", 
-                        i, channels[i].port, channels[i].freq/1000.0f, channels[i].external_gain, channels[i].gain, mod_val * 70.0f);
+                printf("CH %d [%d] %-6s: Freq: %7.1f kHz Ext-Gain: %4.2f | (slow AGC) Gain: %4.1fx | Eff. Mod: %5.1f%%\n", 
+                        i, channels[i].port, channels[i].cquam ? "C-QUAM" : "AM", channels[i].freq/1000.0f, channels[i].external_gain, channels[i].gain, mod_val * 70.0f);
             }
             printf("----------------------------------------------------\n");
             printf("Processing-Model: Sample & Hold, 32-Bit Integer NCO/Mix\n");

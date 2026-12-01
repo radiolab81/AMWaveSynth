@@ -27,7 +27,12 @@
 #include <regex>
 #include <algorithm>
 
-struct Station { std::string freq, bw, name, url; };
+struct Station { std::string freq, bw, name, url, mode = "AM"; };  // mode: "AM" oder "C-QUAM"
+
+static std::string norm_mode(const std::string& m) {
+    std::string u; for (char c : m) u += (char)toupper((unsigned char)c);
+    return u.find("QUAM") != std::string::npos ? "C-QUAM" : "AM";
+}
 
 struct LangSet {
     std::string win_title, col_freq, col_bw, col_name, col_url, btn_start, btn_stop, status_label, 
@@ -67,17 +72,17 @@ class StationTable : public Fl_Table_Row {
 public:
     std::vector<Station> data;
     StationTable(int x, int y, int w, int h) : Fl_Table_Row(x, y, w, h) {
-        cols(4); col_header(1); col_width_all(110); col_width(3, 400); col_resize(1); end();
+        cols(5); col_header(1); col_width_all(110); col_width(3, 400); col_width(4, 80); col_resize(1); end();
     }
     void draw_cell(TableContext context, int R, int C, int X, int Y, int W, int H) override {
         switch (context) {
             case CONTEXT_COL_HEADER: 
                 fl_push_clip(X, Y, W, H); fl_draw_box(FL_THIN_UP_BOX, X, Y, W, H, FL_BACKGROUND_COLOR);
-                fl_color(FL_BLACK); { const char* h[] = {"Freq", "BW", "Name", "URL"}; fl_draw(h[C], X, Y, W, H, FL_ALIGN_CENTER); }
+                fl_color(FL_BLACK); { const char* h[] = {"Freq", "BW", "Name", "URL", "Mode"}; fl_draw(h[C], X, Y, W, H, FL_ALIGN_CENTER); }
                 fl_pop_clip(); break;
             case CONTEXT_CELL:
                 fl_push_clip(X, Y, W, H); fl_color(row_selected(R) ? FL_SELECTION_COLOR : FL_WHITE); fl_rectf(X, Y, W, H);
-                fl_color(FL_BLACK); { std::string s = (C==0?data[R].freq:C==1?data[R].bw:C==2?data[R].name:data[R].url); fl_draw(s.c_str(), X+5, Y, W, H, FL_ALIGN_LEFT); }
+                fl_color(FL_BLACK); { std::string s = (C==0?data[R].freq:C==1?data[R].bw:C==2?data[R].name:C==3?data[R].url:data[R].mode); fl_draw(s.c_str(), X+5, Y, W, H, FL_ALIGN_LEFT); }
                 fl_pop_clip(); break;
             default: break;
         }
@@ -85,13 +90,13 @@ public:
 };
 
 class SenderDialog : public Fl_Double_Window {
-    Fl_Choice *c_plan; Fl_Input_Choice *c_freq, *c_bw, *c_name; Fl_Input *i_url; bool confirmed = false;
+    Fl_Choice *c_plan, *c_mode; Fl_Input_Choice *c_freq, *c_bw, *c_name; Fl_Input *i_url; bool confirmed = false;
     std::map<std::string, std::string> db; std::vector<std::string> exist; const LangSet& L;
 public:
     bool is_confirmed() const { return confirmed; } 
 
     SenderDialog(const LangSet& lang, const std::map<std::string, std::string>& station_db, std::vector<std::string> existing, Station* edit_data = nullptr) 
-        : Fl_Double_Window(480, 250, lang.dlg_title.c_str()), db(station_db), exist(existing), L(lang) {
+        : Fl_Double_Window(480, 290, lang.dlg_title.c_str()), db(station_db), exist(existing), L(lang) {
         set_modal();
         c_plan = new Fl_Choice(150, 10, 300, 25, L.dlg_plan.c_str());
         const char* p[]={"Europa (9 kHz Raster)","USA (10 kHz Raster)","CH HF-Telefonrundspruch","IT Filodiffusione (RAI)","Manuelle Eingabe"};
@@ -109,7 +114,9 @@ public:
         }, this);
 
         i_url = new Fl_Input(150, 130, 300, 25, L.dlg_url.c_str());
-        Fl_Button* b = new Fl_Button(150, 180, 180, 40, L.dlg_btn.c_str());
+        c_mode = new Fl_Choice(150, 160, 300, 25, "Modulation:");
+        c_mode->add("AM"); c_mode->add("C-QUAM"); c_mode->value(0);
+        Fl_Button* b = new Fl_Button(150, 210, 180, 40, L.dlg_btn.c_str());
         b->callback(confirm_cb, this); 
         c_plan->value(0); 
         update_freq_cb(NULL, this); 
@@ -121,6 +128,7 @@ public:
             c_bw->value(edit_data->bw.c_str());
             c_name->value(edit_data->name.c_str());
             i_url->value(edit_data->url.c_str());
+            c_mode->value(norm_mode(edit_data->mode) == "C-QUAM" ? 1 : 0);
         }
 
         end();
@@ -140,7 +148,7 @@ public:
         for(auto &e:o->exist) { if(clean_str(e) == clean_str(cur_f)) { fl_alert("%s", o->L.err_freq.c_str()); return; } }
         o->confirmed=true; o->hide();
     }
-    Station get_result() { return {c_freq->value()?c_freq->value():"", c_bw->value()?c_bw->value():"", c_name->value()?c_name->value():"", i_url->value()}; }
+    Station get_result() { return {c_freq->value()?c_freq->value():"", c_bw->value()?c_bw->value():"", c_name->value()?c_name->value():"", i_url->value(), c_mode->value()==1 ? "C-QUAM" : "AM"}; }
 };
 
 class RadioApp {
@@ -256,7 +264,7 @@ public:
 
     static void start_all_cb(Fl_Widget*, void* d) {
         RadioApp* a=(RadioApp*)d; std::string args=""; int p=1234;
-        for(auto& s:a->table->data) args += clean_str(s.freq)+" "+clean_str(s.bw)+" \""+s.url+"\" "+std::to_string(p++)+" ";
+        for(auto& s:a->table->data) args += clean_str(s.freq)+" "+clean_str(s.bw)+" \""+s.url+"\" "+std::to_string(p++)+" "+(norm_mode(s.mode)=="C-QUAM" ? "CQUAM " : "AM ");
         if(args=="") return;
 	std::string cmd = "xterm -T 'AM-Broadcaster' -e /bin/bash -c 'exec ./start_sender.sh " + args + "' &";
 	std::system(cmd.c_str());
@@ -269,8 +277,8 @@ public:
         RadioApp* a=(RadioApp*)d; Fl_Native_File_Chooser fnc; fnc.type(Fl_Native_File_Chooser::BROWSE_FILE);
         fnc.filter("CSV Files (*.csv)\t*.csv"); if(fnc.show()==0){
             a->table->data.clear(); std::ifstream f(fnc.filename()); std::string l; std::getline(f,l);
-            while(std::getline(f,l)){ trim_r(l); std::stringstream ss(l); std::string fq,bw,nm,ur; std::getline(ss,fq,';'); std::getline(ss,bw,';'); std::getline(ss,nm,';'); std::getline(ss,ur,';');
-                if(!fq.empty()) a->table->data.push_back({fq,bw,nm,ur}); 
+            while(std::getline(f,l)){ trim_r(l); std::stringstream ss(l); std::string fq,bw,nm,ur,md; std::getline(ss,fq,';'); std::getline(ss,bw,';'); std::getline(ss,nm,';'); std::getline(ss,ur,';'); std::getline(ss,md,';');
+                if(!fq.empty()) a->table->data.push_back({fq,bw,nm,ur,norm_mode(md)}); 
             } a->table->rows(a->table->data.size()); a->table->redraw();
         }
     }
@@ -278,8 +286,8 @@ public:
     static void save_csv_cb(Fl_Widget*, void* d) {
         RadioApp* a=(RadioApp*)d; Fl_Native_File_Chooser fnc; fnc.type(Fl_Native_File_Chooser::BROWSE_SAVE_FILE);
         fnc.filter("CSV Files\t*.csv"); if(fnc.show()==0){
-            std::ofstream f(fnc.filename()); f<<"Freq;BW;Name;URL\n"; 
-            for(auto& s:a->table->data) f<<s.freq<<";"<<s.bw<<";"<<s.name<<";"<<s.url<<"\n";
+            std::ofstream f(fnc.filename()); f<<"Freq;BW;Name;URL;Mode\n"; 
+            for(auto& s:a->table->data) f<<s.freq<<";"<<s.bw<<";"<<s.name<<";"<<s.url<<";"<<s.mode<<"\n";
         }
     }
 };

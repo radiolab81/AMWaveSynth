@@ -38,6 +38,25 @@ RF out is fixed on port 12345 with 10 MSPS and can be transmitted using fl2k_tcp
 
 #### Attention: Variable rf bit-resolution (10, 12, 14, 16 bit) and sample rates (5, 10, 12.5, 25 MSPS) for other SDR transmitters are only available in the INT32 DSP version. If you prefer the way-faster 32-bit integer math version, simply call `./build_modulators_int.sh`
 
+### C-QUAM stereo stations (Motorola) – INT32 version only
+
+Besides plain AM stations, the INT32 modulators (`am_modulator`, `am_modulator_5MSPS`) can generate C-QUAM stereo stations. Append `:q` to the channel definition:
+
+```
+./am_modulator 1234:603000 1235:828000:q      # 603 kHz = AM mono, 828 kHz = C-QUAM stereo
+```
+
+A C-QUAM channel expects **interleaved 8 bit stereo (L/R, 25 kSPS per channel)** on its UDP port:
+
+`ffmpeg -re -i URL_station  -af "lowpass=f=4500, volume=0.8, acompressor=threshold=-10dB:ratio=4"   -f u8 -ar 25000 -ac 2 udp://127.0.0.1:1235 &`
+
+The transmitted signal is `I * cos(wt + atan2(Q, I))` with `I = 1 + L + R` (envelope, so every mono AM receiver still plays L+R) and `Q = L - R` plus the 25 Hz stereo pilot tone (5 %). The modulation depth is the same as for AM channels, so the RF headroom stays unchanged and the cost per C-QUAM channel in the RF loop is one additional integer addition.
+AM and C-QUAM channels can be mixed freely.
+
+`python3 test_cquam.py ./am_modulator [-b bits] [-s msps] [-g gain]` runs a self test (any DAC width 8-16 bit / sample rate) with a reference decoder (envelope = mono compatibility, I/Q detection = channel separation, 25 Hz pilot level); needs numpy and scipy.
+
+In the GUIs (`amtxgui.py`, `amtxgui_fltk`) the column *Mode* (AM / C-QUAM) selects the modulation per station. CSV files get an optional 5th column `Modus`/`Mode`; older CSV files without it are loaded as AM. `start_sender.sh` accepts an optional 5th argument per station: `FREQ BW URL PORT [AM|CQUAM]`.
+
 Audio modulation signal can be created with programs like ffmpeg:
 
 `ffmpeg -re -i URL_station_1  -af "lowpass=f=4500, volume=0.8, acompressor=threshold=-10dB:ratio=4"   -f u8 -ar 25000 -ac 1 udp://127.0.0.1:1234 &`

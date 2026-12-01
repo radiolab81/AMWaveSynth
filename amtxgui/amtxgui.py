@@ -6,62 +6,62 @@ import csv, os, re, subprocess, stat
 LANGUAGES = {
     "DE": {
         "win_title": "AM Transmission Multi-Stream Control",
-        "col_freq": "Frequenz", "col_bw": "Bandbreite", "col_name": "Programmname", "col_url": "URL",
+        "col_freq": "Frequenz", "col_bw": "Bandbreite", "col_name": "Programmname", "col_url": "URL", "col_mode": "Modus",
         "btn_start": "ALLE Sender STARTEN", "btn_stop": "ALLE Sender STOPPEN",
         "status_label": "Modulator Status (fl2k_tcp or ext.SDR):",
         "menu_file": "Datei", "menu_load": "Laden", "menu_save": "Speichern",
         "menu_sender": "Sender", "menu_add": "Hinzufügen", "menu_del": "Entfernen",
         "menu_lang": "Sprache", "dlg_title": "Sender-Parameter",
         "dlg_plan": "Frequenzplan:", "dlg_freq": "Frequenz:", "dlg_bw": "Audiobandbreite:",
-        "dlg_prog": "Programm wählen:", "dlg_url": "Programm-URL:", "dlg_btn": "Hinzufügen",
+        "dlg_prog": "Programm wählen:", "dlg_url": "Programm-URL:", "dlg_mode": "Modulation:", "dlg_btn": "Hinzufügen",
         "err_freq": "Frequenz belegt!", "err_title": "Fehler"
     },
     "EN": {
         "win_title": "AM Transmission Multi-Stream Control",
-        "col_freq": "Frequency", "col_bw": "Bandwidth", "col_name": "Program Name", "col_url": "URL",
+        "col_freq": "Frequency", "col_bw": "Bandwidth", "col_name": "Program Name", "col_url": "URL", "col_mode": "Mode",
         "btn_start": "START ALL STATIONS", "btn_stop": "STOP ALL STATIONS",
         "status_label": "Modulator Status (fl2k_tcp or ext.SDR):",
         "menu_file": "File", "menu_load": "Load", "menu_save": "Save",
         "menu_sender": "Station", "menu_add": "Add", "menu_del": "Remove",
         "menu_lang": "Language", "dlg_title": "Station Parameters",
         "dlg_plan": "Frequency Plan:", "dlg_freq": "Frequency:", "dlg_bw": "Audio Bandwidth:",
-        "dlg_prog": "Select Program:", "dlg_url": "Program URL:", "dlg_btn": "Add",
+        "dlg_prog": "Select Program:", "dlg_url": "Program URL:", "dlg_mode": "Modulation:", "dlg_btn": "Add",
         "err_freq": "Frequency occupied!", "err_title": "Error"
     },
     "FR": {
         "win_title": "AM Transmission Multi-Stream Control",
-        "col_freq": "Fréquence", "col_bw": "Bande passante", "col_name": "Nom du programme", "col_url": "URL",
+        "col_freq": "Fréquence", "col_bw": "Bande passante", "col_name": "Nom du programme", "col_url": "URL", "col_mode": "Mode",
         "btn_start": "DÉMARRER TOUS LES ÉMETTEURS", "btn_stop": "ARRÊTER TOUS LES ÉMETTEURS",
         "status_label": "Statut du modulateur (fl2k_tcp or ext.SDR) :",
         "menu_file": "Fichier", "menu_load": "Charger", "menu_save": "Enregistrer",
         "menu_sender": "Émetteur", "menu_add": "Ajouter", "menu_del": "Supprimer",
         "menu_lang": "Langue", "dlg_title": "Paramètres de l'émetteur",
         "dlg_plan": "Plan de fréquences :", "dlg_freq": "Fréquence :", "dlg_bw": "Bande passante audio :",
-        "dlg_prog": "Choisir le programme :", "dlg_url": "URL du programme :", "dlg_btn": "Ajouter",
+        "dlg_prog": "Choisir le programme :", "dlg_url": "URL du programme :", "dlg_mode": "Modulation :", "dlg_btn": "Ajouter",
         "err_freq": "Fréquence occupée !", "err_title": "Erreur"
     },
     "IT": {
         "win_title": "AM Transmission Multi-Stream Control",
-        "col_freq": "Frequenza", "col_bw": "Larghezza di banda", "col_name": "Nome programma", "col_url": "URL",
+        "col_freq": "Frequenza", "col_bw": "Larghezza di banda", "col_name": "Nome programma", "col_url": "URL", "col_mode": "Modo",
         "btn_start": "AVVIA TUTTE LE STAZIONI", "btn_stop": "FERMA TUTTE LE STAZIONI",
         "status_label": "Stato modulatore (fl2k_tcp or ext.SDR):",
         "menu_file": "File", "menu_load": "Carica", "menu_save": "Salva",
         "menu_sender": "Stazione", "menu_add": "Aggiungi", "menu_del": "Rimuovi",
         "menu_lang": "Lingua", "dlg_title": "Parametri della stazione",
         "dlg_plan": "Piano di frequenza:", "dlg_freq": "Frequenza:", "dlg_bw": "Larghezza di banda audio:",
-        "dlg_prog": "Seleziona programma:", "dlg_url": "URL del programma:", "dlg_btn": "Aggiungi",
+        "dlg_prog": "Seleziona programma:", "dlg_url": "URL del programma:", "dlg_mode": "Modulazione:", "dlg_btn": "Aggiungi",
         "err_freq": "Frequenza occupata!", "err_title": "Errore"
     },
     "JA": {
         "win_title": "AMマルチストリーム送信制御",
-        "col_freq": "周波数", "col_bw": "帯域幅", "col_name": "番組名", "col_url": "URL",
+        "col_freq": "周波数", "col_bw": "帯域幅", "col_name": "番組名", "col_url": "URL", "col_mode": "変調",
         "btn_start": "全送信機を開始", "btn_stop": "全送信機を停止",
         "status_label": "変調器ステータス (fl2k_tcp):",
         "menu_file": "ファイル", "menu_load": "読み込み", "menu_save": "保存",
         "menu_sender": "送信局", "menu_add": "追加", "menu_del": "削除",
         "menu_lang": "言語 (Language)", "dlg_title": "送信パラメータ",
         "dlg_plan": "周波数プラン:", "dlg_freq": "周波数:", "dlg_bw": "音声帯域幅:",
-        "dlg_prog": "番組を選択:", "dlg_url": "番組URL:", "dlg_btn": "追加",
+        "dlg_prog": "番組を選択:", "dlg_url": "番組URL:", "dlg_mode": "変調方式:", "dlg_btn": "追加",
         "err_freq": "周波数が重複しています！", "err_title": "エラー"
     }
 }
@@ -71,7 +71,7 @@ class SenderDialog(tk.Toplevel):
         super().__init__(parent)
         self.lang = LANGUAGES[lang_code]
         self.title(self.lang["dlg_title"])
-        self.geometry("480x230")
+        self.geometry("480x270")
         self.station_db, self.existing_frequencies = station_db, existing_frequencies
         self.result = None
         self.transient(parent); self.wait_visibility(); self.grab_set()
@@ -84,9 +84,10 @@ class SenderDialog(tk.Toplevel):
             "Manuelle Eingabe": []
         }
         self.bw_values = ["4.5 kHz", "5.0 kHz", "6.0 kHz", "7.0 kHz", "9.0 kHz", "10.0 kHz", "12.0 kHz"]
+        self.mode_values = ["AM", "C-QUAM"]
 
         fields = [(self.lang["dlg_plan"], "plan"), (self.lang["dlg_freq"], "freq"), 
-                  (self.lang["dlg_bw"], "bw"), (self.lang["dlg_prog"], "name"), (self.lang["dlg_url"], "url")]
+                  (self.lang["dlg_bw"], "bw"), (self.lang["dlg_mode"], "mode"), (self.lang["dlg_prog"], "name"), (self.lang["dlg_url"], "url")]
         self.widgets = {}
         for i, (label, key) in enumerate(fields):
             tk.Label(self, text=label).grid(row=i, column=0, padx=10, pady=5, sticky="w")
@@ -96,6 +97,9 @@ class SenderDialog(tk.Toplevel):
             elif key == "freq" or key == "bw":
                 w = ttk.Combobox(self, width=35)
                 if key == "bw": w['values'] = self.bw_values; w.set("4.5 kHz")
+            elif key == "mode":
+                w = ttk.Combobox(self, values=self.mode_values, state="readonly", width=35)
+                w.set("AM")
             elif key == "name":
                 w = ttk.Combobox(self, values=sorted(list(self.station_db.keys())), width=35)
                 w.bind("<<ComboboxSelected>>", self.autofill_url)
@@ -112,8 +116,9 @@ class SenderDialog(tk.Toplevel):
             self.widgets['name'].set(initial_values[2])
             self.widgets['url'].delete(0, tk.END)
             self.widgets['url'].insert(0, initial_values[3])
+            self.widgets['mode'].set(initial_values[4] if len(initial_values) > 4 and initial_values[4] else "AM")
 
-        tk.Button(self, text=self.lang["dlg_btn"], command=self.confirm, bg="#d5e8d4").grid(row=5, column=0, columnspan=2, pady=20)
+        tk.Button(self, text=self.lang["dlg_btn"], command=self.confirm, bg="#d5e8d4").grid(row=6, column=0, columnspan=2, pady=20)
 
     def update_freq_list(self, e=None):
         vals = self.plans[self.widgets['plan'].get()]
@@ -126,7 +131,7 @@ class SenderDialog(tk.Toplevel):
             self.widgets['url'].delete(0, tk.END); self.widgets['url'].insert(0, self.station_db[name])
 
     def confirm(self):
-        res = [self.widgets['freq'].get(), self.widgets['bw'].get(), self.widgets['name'].get(), self.widgets['url'].get()]
+        res = [self.widgets['freq'].get(), self.widgets['bw'].get(), self.widgets['name'].get(), self.widgets['url'].get(), self.widgets['mode'].get()]
         if any(f in res[0] for f in self.existing_frequencies):
             messagebox.showerror(self.lang["err_title"], self.lang["err_freq"]); return
         if all(x.strip() for x in res): self.result = res; self.destroy()
@@ -177,10 +182,10 @@ class RadioApp:
         self.root.title(lang["win_title"])
         
         # Tabelle Header
-        self.tree["columns"] = ("Frequenz", "Bandbreite", "Programmname", "URL")
-        for col, text_key in zip(self.tree["columns"], ["col_freq", "col_bw", "col_name", "col_url"]):
+        self.tree["columns"] = ("Frequenz", "Bandbreite", "Programmname", "URL", "Modus")
+        for col, text_key in zip(self.tree["columns"], ["col_freq", "col_bw", "col_name", "col_url", "col_mode"]):
             self.tree.heading(col, text=lang[text_key])
-            self.tree.column(col, width=400 if col=="URL" else 110)
+            self.tree.column(col, width=400 if col=="URL" else (80 if col=="Modus" else 110))
 
         # Buttons & Labels
         self.btn_start.config(text=lang["btn_start"])
@@ -273,7 +278,8 @@ class RadioApp:
         port = 1234
         for k in self.tree.get_children():
             v = self.tree.item(k)['values']
-            args.extend([self.clean(v[0]), self.clean(v[1]), f'"{v[3]}"', str(port)])
+            mode = "CQUAM" if len(v) > 4 and "QUAM" in str(v[4]).upper() else "AM"
+            args.extend([self.clean(v[0]), self.clean(v[1]), f'"{v[3]}"', str(port), mode])
             port += 1
         if not args: return
         script = os.path.join(self.base_dir, "start_sender.sh")
@@ -294,7 +300,7 @@ class RadioApp:
         if p:
             with open(p, 'w', newline='', encoding='utf-8') as f:
                 w = csv.writer(f, delimiter=';')
-                w.writerow([LANGUAGES[self.current_lang][k] for k in ["col_freq", "col_bw", "col_name", "col_url"]])
+                w.writerow([LANGUAGES[self.current_lang][k] for k in ["col_freq", "col_bw", "col_name", "col_url", "col_mode"]])
                 for k in self.tree.get_children(): w.writerow(self.tree.item(k)['values'])
 
     def load_csv(self):
@@ -305,7 +311,12 @@ class RadioApp:
             for i in self.tree.get_children(): self.tree.delete(i)
             with open(p, 'r', encoding='utf-8') as f:
                 r = csv.reader(f, delimiter=';'); next(r)
-                for row in r: self.tree.insert("", tk.END, values=row)
+                for row in r:
+                    if not row: continue
+                    row = [x.strip() for x in row]
+                    # Ältere CSV-Dateien ohne Modus-Spalte -> AM
+                    row = (row + [""] * 4)[:4] + ["C-QUAM" if len(row) > 4 and "QUAM" in row[4].upper() else "AM"]
+                    self.tree.insert("", tk.END, values=row)
 
 if __name__ == "__main__":
     root = tk.Tk()
