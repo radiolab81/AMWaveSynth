@@ -36,11 +36,10 @@ RF out is fixed on port 12345 with 10 MSPS and can be transmitted using fl2k_tcp
 
 `fl2k_tcp -a 127.0.0.1 -p 12345 -s 10000000`
 
-#### Attention: Variable rf bit-resolution (10, 12, 14, 16 bit) and sample rates (5, 10, 12.5, 25 MSPS) for other SDR transmitters are only available in the INT32 DSP version. If you prefer the way-faster 32-bit integer math version, simply call `./build_modulators_int.sh`
 
-### C-QUAM stereo stations (Motorola) – INT32 version only
+### C-QUAM stereo stations (Motorola) 
 
-Besides plain AM stations, the INT32 modulators (`am_modulator`, `am_modulator_5MSPS`) can generate C-QUAM stereo stations. Append `:q` to the channel definition:
+Besides plain AM stations, the modulators can generate C-QUAM stereo stations. Append `:q` to the channel definition:
 
 ```
 ./am_modulator 1234:603000 1235:828000:q      # 603 kHz = AM mono, 828 kHz = C-QUAM stereo
@@ -93,16 +92,7 @@ SDR_REMOTE_FL2k=false
 ```
 ## Benchmarks 
 
-### (liquid-dsp version):    `./build_modulators.sh`
-
-| CPU/RAM       | 2.5MSPS LW/lower BC band | 5MSPS full 2.5MHz rf spectrum  |
-| ------------- |:-------------:| -----:|
-| Core2Duo/8GB  | 8-10 live stations | 5-6 live stations |
-| Core3i 1st gen/4GB| 11-13 live stations  |  8-10 live stations |
-
-Update: In addition to the liquid-dsp version, there is now a 2.5/5 MSPS version that primarily works with 32-bit integers, providing a significant boost in terms of the number of radio stations that can be created, even on older CPUs ! This version also supports various sampling rates and bit resolutions and sferics injection.
-
-### (just 32bit Integer - version): `./build_modulators_int.sh`
+### (32bit Integer - version): `./build_modulators_int.sh`
 | CPU/RAM       | 2.5MSPS LW/lower BC band | 5MSPS full 2.5MHz rf spectrum  |
 | ------------- |:-------------:| -----:|
 | Core2Duo/8GB  | 20+ no problems ...| <---|
@@ -139,7 +129,7 @@ python3-tk  (for amtxgui)
 
 socat (for remote sdrs)
 
-liquiddsp and osmo-fl2k (are already in the lib directory and can be built with the associated scripts)
+osmo-fl2k (already in the lib directory and can be built with the associated script)
 
 Please make all shell scripts executable in project dir, amtxgui and lib using `chmod +x *.sh`, if this is not already the case on your system.
 Should you require root privileges to run programs like fl2k_, create the necessary exception rule or start the application with root privileges by yourself.
@@ -152,7 +142,6 @@ git clone https://github.com/radiolab81/AMWaveSynth
 cd AMWaveSynth/libs
 chmod +x *.sh
 sudo ./build_osmo_fl2k.sh
-sudo ./build_liquiddsp.sh
 sudo ldconfig
 cd ..
 chmod +x *.sh
@@ -160,6 +149,4 @@ chmod +x *.sh
 cd amtxgui
 chmod +x *.sh
 ```
-This will build the modulator in fast INT32-DSP Mode, if you prefer liquid-dsp version, simply call `./build_modulators.sh` .
 
-#### FAQ: - if modulator process terminates with an illegal machine instruction on your CPU, you must build liquiddsp with the option cmake -DENABLE_SIMD=OFF in the build_liquiddsp.sh 
