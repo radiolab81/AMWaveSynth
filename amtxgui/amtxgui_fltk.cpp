@@ -69,13 +69,27 @@ public:
 };
 
 class StationTable : public Fl_Table_Row {
+    bool in_fit = false;
 public:
     std::vector<Station> data;
     StationTable(int x, int y, int w, int h) : Fl_Table_Row(x, y, w, h) {
         cols(5); col_header(1); col_width_all(110); col_width(3, 400); col_width(4, 80); col_resize(1); end();
     }
+    // Die URL-Spalte (Index 3) füllt den Rest der Tabellenbreite (mind. 150 px), alle anderen Spalten behalten ihre Breite.
+    // tiw = nutzbare Innenbreite der Tabelle (ohne Rahmen und ggf. vertikale Scrollbar).
+    static const int STRETCH_COL = 3;
+    void fit_url_col() {
+        if (in_fit) return;
+        int others = 0;
+        for (int c = 0; c < cols(); c++) if (c != STRETCH_COL) others += col_width(c);
+        int avail = tiw - others;
+        if (avail < 150) avail = 150;
+        if (avail != col_width(STRETCH_COL)) { in_fit = true; col_width(STRETCH_COL, avail); in_fit = false; }
+    }
+    void resize(int X, int Y, int W, int H) override { Fl_Table_Row::resize(X, Y, W, H); fit_url_col(); }
     void draw_cell(TableContext context, int R, int C, int X, int Y, int W, int H) override {
         switch (context) {
+            case CONTEXT_RC_RESIZE: fit_url_col(); break;   // auch nach Spaltenziehen / Scrollbar-Wechsel
             case CONTEXT_COL_HEADER: 
                 fl_push_clip(X, Y, W, H); fl_draw_box(FL_THIN_UP_BOX, X, Y, W, H, FL_BACKGROUND_COLOR);
                 fl_color(FL_BLACK); { const char* h[] = {"Freq", "BW", "Name", "URL", "Mode"}; fl_draw(h[C], X, Y, W, H, FL_ALIGN_CENTER); }
