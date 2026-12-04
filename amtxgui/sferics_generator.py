@@ -6,6 +6,10 @@ import argparse
 
 # --- ITU / CCIR inspirierte Sferics-Profile ---
 # Ein Blitz (Flash) besteht oft aus mehreren Teilentladungen (Strokes).
+# Hinweis zu decay_ms: Ein einzelner Stroke strahlt nur ca. 10-100 us ab; im MW-Empfaenger (9 kHz ZF)
+# und durch Laufzeit-/Mehrwegeffekte wird daraus ein Knacken von ca. 0,1 bis wenige ms. Werte von
+# 20-60 ms entsprechen eher dichten Stroke-Clustern / Pulsketten (Intracloud) als einem Einzelstroke.
+# Die Abstaende zwischen Strokes eines Flashes (stroke_pause_ms) liegen real bei grob 40-80 ms.
 PROFILES = {
     "1": {
         "name": "Quiet (Mid-Latitude / Winter)",

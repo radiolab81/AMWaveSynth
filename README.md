@@ -111,6 +111,16 @@ It is possible to pollute the entire generated RF band with Sferics. This can be
 
 ![SFERICS](https://github.com/radiolab81/AMWaveSynth/blob/main/www/sferics_sim.jpg "Logo Title Text 1")
 
+### Noise floor (broadband band noise)
+
+Besides sporadic Sferics bursts, a continuous, white broadband noise floor can be added to the RF sum signal – this is what makes a recording of the medium wave band sound like a real (archive) recording. The noise is added before the DAC scaling, so it works the same for every DAC width (-b 8 ... 16) and every sample rate, and it also acts as dither for 8 bit output.
+
+* Start-up: `./am_modulator -n 35 1234:603000 1235:828000` (SNR of one unmodulated carrier in 9 kHz bandwidth, in dB)
+* Runtime: UDP port **8890**, payload `"<snr_db>[:<bw_khz>]"` or `"off"` (e.g. `echo -n 30 | nc -u -w0 127.0.0.1 8890`)
+* Tool: `python3 amtxgui/noise_generator.py` (location x time-of-day profiles based on ITU-R P.372 man-made noise at 1 MHz plus an assumed atmospheric-noise model, slow level drift, `--table`, `--off`, `--keep`; sources and assumptions are listed in the file header)
+
+Typical values: 40-50 dB local station by day, 20-30 dB in the evening, below 20 dB for night-time DX. High noise levels (low SNR) are limited by the DAC hard limiter, with 8 bit the quantization noise limits the usable SNR to roughly 45-50 dB (use `-b 12` or higher for cleaner results).
+
 #### You can also use add-ons like the AMWaveSynthPropagationSimulator https://github.com/radiolab81/AMWaveSynthPropagationSimulator to externally modify the carriers of the AMWaveSynth, for example to simulate day and night propagation or grayline transitions on a real radio.
 
 ![UI5](https://github.com/radiolab81/AMWaveSynthPropagationSimulator/raw/main/www/mw_dusk_01.jpg "Logo Title Text 1")

@@ -16,6 +16,7 @@
 #include <pthread.h>
 #include <string.h>
 #include <getopt.h> // Für Befehlszeilenparameter
+#include <strings.h>
 
 #define INTER_RATE   2500000.0f 
 #define RING_SIZE    1048576
@@ -70,12 +71,61 @@ typedef struct {
 // --- SFERICS / BLITZ SIMULATION GLOBALS ---
 // Volatile für lock-freien Transfer zwischen UDP-Thread und RF-Loop
 volatile int32_t  sferics_trigger_amp = 0;   // Amplitude des Blitzes
-volatile int32_t  sferics_trigger_decay = 0; // Q15 Faktor für den Abfall
+volatile int32_t  sferics_trigger_decay = 0; // Q30 Faktor für den Abfall (Hüllkurve; Q15 hätte die Dauer an die NCO-Rate gekoppelt, s.u.)
 
 // Struktur für den Sferics-Control-Thread
 typedef struct {
     uint32_t inter_rate; // Wird benötigt, um die ms in Samples umzurechnen
 } SfericsControlData;
+
+// --- BREITBAND-RAUSCHTEPPICH (Noise Floor) ---
+// Steuerung per UDP (Port 8890): "<snr_db>[:<bw_khz>]" oder "off"
+//   snr_db : Traeger/Rausch-Abstand eines unmodulierten Traegers (Referenz-Amplitude
+//            16384 vor der DAC-Skalierung) in der Bezugsbandbreite bw_khz (Default 9 kHz).
+// Volatile fuer lock-freien Transfer zwischen UDP-Thread und RF-Loop.
+#define NOISE_PORT      8890
+#define NOISE_REF_AMP   16384.0f   // Amplitude eines Traegers (carrier_base_int bei Ext-Gain 1.0)
+#define NOISE_G_SIGMA   147.8f     // Sigma der Summe aus 4 Zufallsbytes (minus 510)
+volatile int32_t noise_gain_q8   = 0;       // 0 = Rauschen aus; sonst Skalierung (Q8)
+volatile float   noise_snr_shown = 1000.0f; // nur fuer die Konsolenanzeige
+
+static void noise_set(float snr_db, float bw_khz, uint32_t inter_rate) {
+    if (snr_db >= 100.0f) { noise_gain_q8 = 0; noise_snr_shown = 1000.0f; return; }
+    if (snr_db < -20.0f) snr_db = -20.0f;
+    if (bw_khz < 0.1f) bw_khz = 0.1f;
+    // Weisses Rauschen ueber fs/2: sigma_ges = sigma_bw * sqrt((fs/2) / bw)
+    double sigma_bw  = (NOISE_REF_AMP / 1.41421356) / pow(10.0, snr_db / 20.0);
+    double sigma_tot = sigma_bw * sqrt((inter_rate * 0.5) / (bw_khz * 1000.0));
+    double g = sigma_tot / NOISE_G_SIGMA * 256.0;
+    if (g > 16777215.0) g = 16777215.0;
+    if (g < 1.0) g = 1.0;
+    noise_snr_shown = snr_db;
+    noise_gain_q8 = (int32_t)g;
+}
+
+// Thread fuer den Rauschgenerator (Port 8890)
+void* noise_receiver(void* arg) {
+    SfericsControlData *scd = (SfericsControlData*)arg;
+    int sock = socket(AF_INET, SOCK_DGRAM, 0);
+    struct sockaddr_in addr = { .sin_family=AF_INET, .sin_port=htons(NOISE_PORT), .sin_addr.s_addr=INADDR_ANY };
+    bind(sock, (struct sockaddr *)&addr, sizeof(addr));
+
+    char buf[256];
+    while(1) {
+        ssize_t n = recv(sock, buf, sizeof(buf)-1, 0);
+        if (n > 0) {
+            buf[n] = '\0';
+            if (strncasecmp(buf, "off", 3) == 0) {
+                noise_set(100.0f, 9.0f, scd->inter_rate);
+            } else {
+                float snr = 0.0f, bw = 9.0f;
+                int cnt = sscanf(buf, "%f:%f", &snr, &bw);
+                if (cnt >= 1) noise_set(snr, (cnt == 2) ? bw : 9.0f, scd->inter_rate);
+            }
+        }
+    }
+    return NULL;
+}
 
 
 // Thread für Audiosignale (UDP)
@@ -139,18 +189,24 @@ void* sferics_receiver(void* arg) {
             // Format: Amplitude : Dauer in ms (z.B. "800:12.5")
             if (sscanf(buf, "%f:%f", &amp_val, &decay_ms) == 2) {
                 // Berechne, wie viele Samples der Blitz dauert
+                if (decay_ms < 0.1f) decay_ms = 0.1f;
                 float total_samples = (decay_ms / 1000.0f) * scd->inter_rate;
                 
                 // Berechne den Decay-Faktor, sodass das Signal nach 'total_samples' auf 1% abfällt.
                 // Formel: e^( ln(0.01) / total_samples )
-                float decay_factor_float = expf(-4.60517f / (total_samples + 1.0f));
+                double decay_factor = exp(-4.60517 / ((double)total_samples + 1.0));
                 
-                // Wandle float in Q15 Fixed-Point (0 bis 32768)
-                int32_t decay_q15 = (int32_t)(decay_factor_float * 32768.0f);
-                if (decay_q15 > 32767) decay_q15 = 32767;
+                // Wandle in Q30 Fixed-Point. Hintergrund: In Q15 ist 32767/32768 der groesste Faktor < 1, die
+                // Huellkurve fiele dann linear um 1 LSB/Sample und endete nach spaetestens 32767 Samples. Die
+                // maximale Burstdauer haenge damit an der NCO-Rate (6,5 ms @ 5 MHz, 13 ms @ 2,5 MHz, 2,6 ms @ 12,5 MHz,
+                // 1,3 ms @ 25 MHz) und decay_ms wirkte darueber nicht mehr. Fuer einen einzelnen Stroke sind ein paar ms
+                // ohnehin realistisch; mit Q30 gilt der angeforderte Wert dagegen unabhaengig von der Samplerate.
+                int32_t decay_q30 = (int32_t)(decay_factor * 1073741824.0);
+                if (decay_q30 > 1073741823) decay_q30 = 1073741823;
                 
                 // Übergib die Werte an die RF-Schleife (Trigger setzen)
-                sferics_trigger_decay = decay_q15;
+                sferics_trigger_decay = decay_q30;
+                if (amp_val > 60000.0f) amp_val = 60000.0f; // Overflow-Schutz im RF-Loop
                 sferics_trigger_amp = (int32_t)amp_val; // Schreibt zuletzt, dient als "Go"-Signal
             }
         }
@@ -166,24 +222,27 @@ static inline void track_level(float f, float *peak, float *mn, float *mx) {
 
 int main(int argc, char *argv[]) {
     int bit_depth = 8;
+    float init_noise_snr = 1000.0f; // -n <snr_db>: Rauschteppich beim Start (Default: aus)
     float sample_rate_msps = 10.0f;
     
     int opt;
-    while ((opt = getopt(argc, argv, "b:s:")) != -1) {
+    while ((opt = getopt(argc, argv, "b:s:n:")) != -1) {
         switch (opt) {
             case 'b': bit_depth = atoi(optarg); break;
             case 's': sample_rate_msps = atof(optarg); break;
+            case 'n': init_noise_snr = atof(optarg); break;
             default:
-                fprintf(stderr, "Nutzung: %s [-b bits] [-s msps] <port1:freq1> ...\n", argv[0]);
+                fprintf(stderr, "Nutzung: %s [-b bits] [-s msps] [-n snr_db] <port1:freq1> ...\n", argv[0]);
                 return 1;
         }
     }
 
     if (optind >= argc) {
-        fprintf(stderr, "Nutzung: %s [-b bits] [-s msps] <port1:freq1> <port2:freq2> ...\n", argv[0]);
+        fprintf(stderr, "Nutzung: %s [-b bits] [-s msps] [-n snr_db] <port1:freq1> <port2:freq2> ...\n", argv[0]);
         fprintf(stderr, "Optionen:\n");
         fprintf(stderr, "  -b <bits> : 8 (Default), 10, 12, 14, 16 Bit Skalierung\n");
         fprintf(stderr, "  -s <msps> : Ausgangs-Samplerate in MSPS (5, 10 (Default), 12.5, 25)\n");
+        fprintf(stderr, "  -n <dB>   : Rauschteppich beim Start (SNR eines Traegers in 9 kHz); Laufzeit-Steuerung per UDP Port 8890\n");
         fprintf(stderr, "Kanalformat: port:freq[:q]  (q = C-QUAM Stereo, Eingang u8 interleaved L/R, 25 kSPS)\n");
         fprintf(stderr, "Beispiele:\n");
         fprintf(stderr, "  Default : %s 1234:603000 1235:828000\n", argv[0]);
@@ -217,6 +276,8 @@ int main(int argc, char *argv[]) {
         current_upsample = current_inter_rate / 25000; // z.B. 25M / 25k = 1000
         out_multiplier = 1;
     }
+
+    if (init_noise_snr < 100.0f) noise_set(init_noise_snr, 9.0f, current_inter_rate);
 
     for (int i = 0; i < num_transmitters; i++) {
         // Parsing "Port:Frequenz"
@@ -260,6 +321,10 @@ int main(int argc, char *argv[]) {
     pthread_t stid;
     pthread_create(&stid, NULL, sferics_receiver, scd);
 
+    // Rauschteppich-Receiver (UDP Port 8890)
+    pthread_t ntid;
+    pthread_create(&ntid, NULL, noise_receiver, scd);
+
     // TCP Setup für fl2k_tcp
     int listen_fd = socket(AF_INET, SOCK_STREAM, 0);
     int opt_sock = 1; setsockopt(listen_fd, SOL_SOCKET, SO_REUSEADDR, &opt_sock, sizeof(opt_sock));
@@ -283,6 +348,14 @@ int main(int argc, char *argv[]) {
     // Hard-Limiter Grenzen dynamisch nach Bittiefe berechnen
     int32_t max_val = (1 << (bit_depth - 1)) - 1;
     int32_t min_val = -(1 << (bit_depth - 1));
+
+    // Sferics-State: MUSS ueber Chunk-Grenzen erhalten bleiben (sonst werden Blitze nach
+    // max. 20 ms abgeschnitten und der PRNG liefert in jedem Chunk dieselbe Folge).
+    int32_t sferics_env = 0;   // Aktuelle Hüllkurve (Q30)
+    int32_t sferics_amp = 0;   // Gescannte Amplitude
+    int32_t sferics_decay = 0; // Abklingfaktor (Q30)
+    uint32_t sferics_prng = 2463534242u; // Seed für den Xorshift RNG
+    uint32_t noise_prng   = 0x9E3779B9u; // eigener PRNG für den Rauschteppich
 
     while(1) {
         // ====================================================================
@@ -336,11 +409,8 @@ int main(int argc, char *argv[]) {
             channels[i].carrier_base_int = (int32_t)(16384.0f * channels[i].external_gain);
         }
 
-        // Lokale Sferics-State (für maximale Cache-Performance in den Registern)
-        int32_t sferics_env = 0;   // Aktuelle Hüllkurve (Q15)
-        int32_t sferics_amp = 0;   // Gescannte Amplitude
-        int32_t sferics_decay = 0; // Abklingfaktor (Q15)
-        uint32_t sferics_prng = 2463534242; // Seed für den Xorshift RNG
+        // Rauschgenerator-Gain einmal pro Chunk (20 ms) aus dem volatile-Wert uebernehmen
+        const int32_t noise_gain = noise_gain_q8;
 
         // ====================================================================
         // SCHNELLE SCHLEIFE (RF RATE) - Sample & Hold Architektur
@@ -399,7 +469,7 @@ int main(int argc, char *argv[]) {
                 if (sferics_trigger_amp > 0) {
                     sferics_amp = sferics_trigger_amp;
                     sferics_decay = sferics_trigger_decay;
-                    sferics_env = 32767;     // Starte Hüllkurve bei 1.0 (Q15 max)
+                    sferics_env = 1073741823;  // Starte Hüllkurve bei 1.0 (Q30 max)
                     sferics_trigger_amp = 0; // Acknowledge (Clear trigger)
                 }
 
@@ -413,20 +483,34 @@ int main(int argc, char *argv[]) {
                     // Rauschen generieren (-32768 bis +32767)
                     int32_t noise = (int32_t)(sferics_prng & 0xFFFF) - 32768;
                     
-                    // Amplitude mit Q15 Hüllkurve modulieren und skalieren
+                    // Amplitude mit Hüllkurve (Q30 -> Q15 fuer die Multiplikation) modulieren und skalieren
                     // (noise * env) >> 15 hält das Signal im int16 Bereich, danach mit Amp multiplizieren
-                    int32_t burst = (((noise * sferics_env) >> 15) * sferics_amp) >> 8; 
+                    int32_t burst = (((noise * (sferics_env >> 15)) >> 15) * sferics_amp) >> 8; 
                     
                     mix += burst; // Zum RF Summensignal hinzufügen
                     
-                    // Hüllkurve für das nächste Sample abfallen lassen (Q15 Multiplikation)
-                    sferics_env = (sferics_env * sferics_decay) >> 15;
+                    // Hüllkurve für das nächste Sample abfallen lassen (Q30 Multiplikation)
+                    sferics_env = (int32_t)(((int64_t)sferics_env * sferics_decay) >> 30);
                     
                     // Hard-Cutoff um Rechenzeit zu sparen, wenn der Blitz "vorbei" ist
-                    if (sferics_env < 10) sferics_env = 0; 
+                    if (sferics_env < 327680) sferics_env = 0; // ~0.03 % wie zuvor (10/32768) 
                 }
                 // ==========================================================
                 
+                // ==========================================================
+                // --- RAUSCHTEPPICH (Gauss-Naeherung, weiss ueber 0..fs/2) ---
+                // ==========================================================
+                // Summe aus 4 gleichverteilten Bytes eines Xorshift32 -> annaehernd normalverteilt.
+                // Wirkt vor der DAC-Skalierung, daher fuer alle Bittiefen gleich und zugleich als Dither.
+                if (noise_gain) {
+                    noise_prng ^= noise_prng << 13;
+                    noise_prng ^= noise_prng >> 17;
+                    noise_prng ^= noise_prng << 5;
+                    int32_t g = (int32_t)(noise_prng & 0xFF) + (int32_t)((noise_prng >> 8) & 0xFF)
+                              + (int32_t)((noise_prng >> 16) & 0xFF) + (int32_t)(noise_prng >> 24) - 510;
+                    mix += (int32_t)(((int64_t)g * noise_gain) >> 8);
+                }
+
                 // Dynamische Skalierung basierend auf gewählter Bittiefe
                 int32_t dac_val;
                 if (bit_depth == 8) {
@@ -468,6 +552,8 @@ int main(int argc, char *argv[]) {
             printf("----------------------------------------------------\n");
             printf("Processing-Model: Sample & Hold, 32-Bit Integer NCO/Mix\n");
             printf("Sampling: %g MSPS | Ausgabe: %d Bit (%s)\n", sample_rate_msps, bit_depth, bit_depth > 8 ? "int16_t" : "int8_t");
+            if (noise_gain_q8) printf("Noise floor: SNR %.1f dB (Traeger in 9 kHz) | UDP 8890\n", noise_snr_shown);
+            else printf("Noise floor: aus (UDP 8890: \"<snr_db>[:<bw_khz>]\" / \"off\")\n");
             printf("DAC Out (Signed): %6d / %6d (Safe: %d bis %d)\n", dac_min_int, dac_max_int, min_val, max_val);
             debug_counter = 0;
         }
