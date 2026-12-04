@@ -2,12 +2,30 @@
 """Rauschteppich-Generator (Band Noise Floor) fuer den AM-Modulator.
 
 Sendet per UDP (Port 8890) den gewuenschten Traeger/Rausch-Abstand (SNR) an den
-Modulator. Paketformat: "<snr_db>[:<bw_khz>]" oder "off".
+Modulator. Paketformat: "<snr_db>[:<bw_khz>[:<tilt>]]" oder "off".
+(Ohne drittes Feld, also mit aelteren Skripten, bleibt das Rauschen weiss.)
 
 SNR-Referenz im Modulator: unmodulierter Traeger (Ext-Gain 1.0) in der
-Bezugsbandbreite (Default 9 kHz = europaeisches MW-Raster). Das Rauschen ist weiss
-ueber das gesamte erzeugte Band, wirkt vor der DAC-Skalierung (alle Bittiefen) und
-dient bei 8 Bit zugleich als Dither.
+Bezugsbandbreite (Default 9 kHz = europaeisches MW-Raster). Das Rauschen wirkt vor der
+DAC-Skalierung (alle Bittiefen) und dient bei 8 Bit zugleich als Dither.
+
+SPEKTRALE NEIGUNG (--tilt 1, Default; --tilt 0 = weiss wie bisher)
+------------------------------------------------------------------
+Mit tilt=1 ist das Rauschen nicht mehr weiss, sondern faellt wie Man-made-Noise nach
+[P.372] mit Fam = c - 27,7*log10(f_MHz), also Leistungsdichte ~ f^-2,77. Der SNR-Wert
+gilt dann BEI 1 MHz; Richtwerte fuer den Abstand ggue. 1 MHz: 200 kHz ca. -19 dB,
+500 kHz ca. -8 dB, 1,6 MHz ca. +6 dB (Langwelle bekommt also deutlich mehr Rauschen).
+Der Modulator naehert die Gerade mit zwei Ein-Pol-Tiefpaessen (150 kHz / 400 kHz) an;
+nachgemessen mit 8 Traegern: Abweichung von der Geraden <= 1 dB zwischen 200 kHz und
+2 MHz (5 MSPS). Unterhalb 150 kHz bleibt das Spektrum flach (P.372 gilt dort ohnehin
+nicht mehr, siehe unten).
+GRENZEN: * Die Neigung wird auf das gesamte Gauss-Rauschen angewandt, also auch auf den
+atmosphaerischen Anteil, dessen Frequenzgang in P.372 anders verlaeuft (nicht ausgelesen)
+[ANNAHME]. * Die Neigung verschiebt Rauschleistung zu tiefen Frequenzen; die Gesamtleistung
+steigt je nach NCO-Rate um ca. 6-14 dB ggue. weiss. Bei EINEM Sender und niedrigem SNR
+(< ca. 35 dB) kann der DAC dadurch clippen (Anzeige "DAC Out" im Modulator beachten);
+mit mehreren Sendern ist der Headroom unkritisch. * Drahtfunk (TD-HF, Filodiffusione,
+Biennophone) hat kein atmosphaerisches Rauschen: dort Rauschen aus oder sehr niedrig.
 
 MODELL DER PROFILE (Standort x Tageszeit)
 -----------------------------------------
@@ -30,6 +48,11 @@ HERKUNFT DER ZAHLEN  (Stand der Recherche, 04.12.2026)
          "ruhig laendlich"; Messungen aus den 1970ern). P.372 nennt KEINEN
          Tag/Nacht-Gang fuer Man-made-Noise.
          https://www.itu.int/dms_pubrec/itu-r/rec/p/R-REC-P.372-13-201609-S!!PDF-E.pdf
+         Hinweis: P.372-13 ist laut ITU "Superseded"; es gibt neuere Ausgaben (bis P.372-18,
+         09/2026). Ob sich Tabelle 1 oder die atmosphaerischen Kurven dort geaendert haben,
+         wurde NICHT geprueft.
+         Die Konstante d = 27,7 (Business/Residential/Rural; 28,6 bei "ruhig laendlich") ist
+         dieselbe Tabelle 1 und liefert die Neigung (--tilt).
 [EXTASIS] Qualitativ: atmosphaerisches Rauschen ist nachts hoeher (keine Absorption durch
          die D-Schicht); bei 1 MHz variiert Fam im Tagesverlauf um ca. 40 dB (Winter) bzw.
          35 dB (Sommer); an ruhigen Standorten begrenzt tagsueber Man-made-Noise, nachts
@@ -41,7 +64,9 @@ HERKUNFT DER ZAHLEN  (Stand der Recherche, 04.12.2026)
          * CARRIER_DB = 110 dB,
          * ein hoeherer Man-made-Pegel am Tag durch menschliche Aktivitaet: plausibel,
            aber in keiner der gefundenen Quellen quantifiziert - daher NICHT modelliert,
-         * die Drift-Werte.
+         * die Drift-Werte,
+         * die Gleichbehandlung von Man-made- und atmosphaerischem Anteil bei der Neigung,
+         * der Offset --atm-offset (siehe dort).
 Die ausgegebenen SNR-Werte sind daher Richtwerte fuer ein glaubwuerdiges Klangbild,
 keine Messwerte.
 """
@@ -83,7 +108,8 @@ def power_sum_db(a, b):
     return 10.0 * math.log10(10.0 ** (a / 10.0) + 10.0 ** (b / 10.0))
 
 
-def profile(env, tm, carrier_db):
+def profile(env, tm, carrier_db, atm_offset=0.0):
+    tm = dict(tm, fam_atm=tm["fam_atm"] + atm_offset)
     total = power_sum_db(env["fam_man"], tm["fam_atm"])
     snr = carrier_db - total
     # Drift: staerker, wenn atmosphaerisches Rauschen mitbestimmt (Gewitter schwanken)  [ANNAHME]
@@ -93,14 +119,15 @@ def profile(env, tm, carrier_db):
     return snr, drift, total, dominant
 
 
-def print_table(carrier_db):
-    print(f"Referenztraeger: {carrier_db:g} dB ueber kT0*b ({REF_BW_KHZ:g} kHz)  [Annahme]\n")
+def print_table(carrier_db, atm_offset=0.0):
+    print(f"Referenztraeger: {carrier_db:g} dB ueber kT0*b ({REF_BW_KHZ:g} kHz)  [Annahme]"
+          + (f", atmosph. Anteil {atm_offset:+g} dB" if atm_offset else "") + "\n")
     head = " " * 22 + "".join(f"[{k}] {t['key']:<15}" for k, t in TIMES.items())
     print(head)
     for ek, e in ENVIRONMENTS.items():
         row = f"[{ek}] {e['name']:<18}"
         for tk, t in TIMES.items():
-            snr, _, _, dom = profile(e, t, carrier_db)
+            snr, _, _, dom = profile(e, t, carrier_db, atm_offset)
             row += f"{snr:5.1f} dB ({dom[:4]}) "
         print(row)
     print("\nQuellen / Annahmen: siehe Kopf dieser Datei (Man-made nach ITU-R P.372, Rest Annahme).\n")
@@ -117,10 +144,16 @@ def main():
     ap.add_argument("-e", "--env", choices=sorted(ENVIRONMENTS), help="Standort 1-4 (Stadt, Wohngebiet, Laendlich, Ruhig)")
     ap.add_argument("-z", "--time", choices=sorted(TIMES), dest="tod", help="Tageszeit 1-4 (Tag, Daemmerung, Nacht, Gewittersaison)")
     ap.add_argument("-s", "--snr", type=float, help="SNR in dB direkt vorgeben (ueberschreibt Standort/Tageszeit)")
-    ap.add_argument("-d", "--drift", type=float, help="Pegeldrift in dB (0 = konstant)")
+    ap.add_argument("-d", "--drift", type=float, help="Pegeldrift-Skala in dB (0 = konstant); effektive Standardabweichung ca. 0,34 x Wert")
     ap.add_argument("-c", "--carrier", type=float, default=CARRIER_DB,
                     help=f"Pegel des Referenztraegers in dB ueber kT0*b (Default: {CARRIER_DB:g}, Annahme)")
     ap.add_argument("-b", "--bw", type=float, default=REF_BW_KHZ, help="Bezugsbandbreite in kHz (Default: 9)")
+    ap.add_argument("--tilt", type=int, choices=(0, 1), default=1,
+                    help="1 = P.372-Neigung (SNR gilt bei 1 MHz, Default), 0 = weisses Rauschen wie frueher")
+    ap.add_argument("--atm-offset", type=float, default=0.0, dest="atm_offset",
+                    help="dB-Offset auf den atmosphaerischen Anteil (Default 0). Laeuft parallel der "
+                         "sferics_generator, steckt dessen Impulsleistung schon in Fam_atm; dann z.B. -6 "
+                         "(ANNAHME, nicht belegt), damit sie nicht doppelt gezaehlt wird")
     ap.add_argument("-t", "--interval", type=float, default=0.5, help="Update-Intervall in s (Default: 0.5)")
     ap.add_argument("--table", action="store_true", help="Nur die SNR-Tabelle ausgeben und beenden")
     ap.add_argument("--off", action="store_true", help="Rauschen ausschalten und beenden")
@@ -128,7 +161,7 @@ def main():
     args = ap.parse_args()
 
     if args.table:
-        print_table(args.carrier)
+        print_table(args.carrier, args.atm_offset)
         return
 
     sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
@@ -139,7 +172,7 @@ def main():
         return
 
     print("=== RAUSCHTEPPICH GENERATOR ===")
-    print_table(args.carrier)
+    print_table(args.carrier, args.atm_offset)
 
     if args.snr is not None:
         base, drift, name = args.snr, 0.0, f"Manuell ({args.snr:.1f} dB)"
@@ -160,12 +193,13 @@ def main():
                 print("Ungueltige Wahl, nehme 2 (Daemmerung).")
                 tk = "2"
         env, tm = ENVIRONMENTS[ek], TIMES[tk]
-        base, drift, total, dom = profile(env, tm, args.carrier)
+        base, drift, total, dom = profile(env, tm, args.carrier, args.atm_offset)
         name = f"{env['name']} / {tm['name']} (Rauschen {total:.1f} dB ueber kT0b, dominiert: {dom})"
     if args.drift is not None:
         drift = args.drift
 
-    print(f"\nStarte Rauschteppich: {name}\nBasis-SNR {base:.1f} dB, Drift {drift:.1f} dB, Bezug {args.bw:g} kHz")
+    print(f"\nStarte Rauschteppich: {name}\nBasis-SNR {base:.1f} dB, Drift {drift:.1f} dB, Bezug {args.bw:g} kHz, "
+          + ("P.372-Neigung (SNR gilt bei 1 MHz)" if args.tilt else "weiss"))
     print(f"Sende UDP-Pakete an {args.ip}:{args.port} (Abbruch mit CTRL+C)\n")
 
     level = base
@@ -177,7 +211,7 @@ def main():
                 level = max(base - 3 * drift, min(base + 3 * drift, level))
             else:
                 level = base
-            send(sock, args.ip, args.port, f"{level:.2f}:{args.bw:g}")
+            send(sock, args.ip, args.port, f"{level:.2f}:{args.bw:g}:{args.tilt}")
             print(f"\rSNR {level:6.1f} dB", end="", flush=True)
             time.sleep(args.interval)
     except KeyboardInterrupt:

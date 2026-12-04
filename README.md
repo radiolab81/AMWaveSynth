@@ -22,10 +22,12 @@ There are two versions of the modulator as a console program: one for a medium N
 The modulator is used as follows:
 
 ```
-Nutzung: ./am_modulator [-b bits] [-s msps] <port1:freq1> <port2:freq2 ...
+Nutzung: ./am_modulator [-b bits] [-s msps] [-n snr_db] [-T] <port1:freq1> <port2:freq2 ...
 Optionen:
   -b <bits> : 8 (Default), 10, 12, 14, 16 Bit Skalierung
   -s <msps> : Ausgangs-Samplerate in MSPS (5, 10 (Default), 12.5, 25)
+  -n <dB>   : Rauschteppich beim Start (SNR eines Traegers in 9 kHz); Laufzeit-Steuerung per UDP Port 8890
+  -T        : Rauschteppich mit P.372-Neigung (SNR gilt bei 1 MHz, tiefer mehr Rauschen) statt weiss
 Beispiele:
   Default : ./am_modulator 1234:603000 1235:828000
   Erweitert: ./am_modulator -b 16 -s 25.0 1234:603000 1235:82800
@@ -109,17 +111,20 @@ An entire long and medium wave band, generated in real-time on Intel Core2Duo an
 
 It is possible to pollute the entire generated RF band with Sferics. This can be initiated using external simulation tools via port 8889; The included Python script sferics_generator.py enables easy simulation of such thunderstorm disturbances.
 
+Sferics interface: one UDP packet per discharge on port 8889, format `<amp>:<decay_ms>` (e.g. `800:2.5`). `amp` is the initial burst amplitude (limited to 60000), `decay_ms` is the time until the envelope has decayed to 1 % (-40 dB), independent of the NCO sample rate. `sferics_generator.py -m 1..4` selects a profile (quiet ... severe), `-r <factor>` scales the flash rate. The profiles model single strokes of roughly 0.4-8 ms with occasional longer-ringing clusters, Poisson-distributed flashes and log-normal amplitudes; all values are design assumptions, not measurements. The modulator holds only one pending trigger, which is read at chunk boundaries, so strokes closer than roughly 100 ms may merge into one burst.
+
 ![SFERICS](https://github.com/radiolab81/AMWaveSynth/blob/main/www/sferics_sim.jpg "Logo Title Text 1")
 
 ### Noise floor (broadband band noise)
 
-Besides sporadic Sferics bursts, a continuous, white broadband noise floor can be added to the RF sum signal – this is what makes a recording of the medium wave band sound like a real (archive) recording. The noise is added before the DAC scaling, so it works the same for every DAC width (-b 8 ... 16) and every sample rate, and it also acts as dither for 8 bit output.
+Without it the band between the stations is digitally silent. The modulator can add Gaussian noise over the entire generated band, specified as the carrier-to-noise ratio of an unmodulated carrier (external gain 1.0) in a 9 kHz reference bandwidth. The noise level stays fixed, so a carrier faded by an external tool (e.g. the AMWaveSynthPropagationSimulator) loses SNR as it would on a real radio; at 8 bit the noise also acts as dither.
 
-* Start-up: `./am_modulator -n 35 1234:603000 1235:828000` (SNR of one unmodulated carrier in 9 kHz bandwidth, in dB)
-* Runtime: UDP port **8890**, payload `"<snr_db>[:<bw_khz>]"` or `"off"` (e.g. `echo -n 30 | nc -u -w0 127.0.0.1 8890`)
-* Tool: `python3 amtxgui/noise_generator.py` (location x time-of-day profiles based on ITU-R P.372 man-made noise at 1 MHz plus an assumed atmospheric-noise model, slow level drift, `--table`, `--off`, `--keep`; sources and assumptions are listed in the file header)
+* Start value: `./am_modulator -n 30 ...` (white) or `./am_modulator -n 30 -T ...` (with spectral tilt).
+* Runtime control: UDP port 8890, format `<snr_db>[:<bw_khz>[:<tilt>]]`, or `off`. `tilt` 0 = white, 1 = tilted; without the third field the noise stays white. An SNR of 100 dB or more switches the noise off.
+* Spectral tilt (`-T` / `tilt=1`): man-made noise falls with frequency (ITU-R P.372: Fam = c - 27.7 log10 f). The tilt approximates this with two one-pole low-pass filters (150 kHz / 400 kHz); the SNR then applies at 1 MHz, with about 19 dB more noise at 200 kHz and about 6 dB less at 1.6 MHz. Measured deviation from the ideal line: 1 dB or less between 200 kHz and 2 MHz (5 MSPS). Below 150 kHz the spectrum stays flat.
+* `noise_generator.py` sends location x time-of-day profiles (city ... quiet rural, day ... night/thunderstorm season) and a slowly drifting level, e.g. `python3 noise_generator.py -e 2 -z 3` (`--table` prints the SNR table, `--tilt 0` white noise, `--off` switches the noise off, `--atm-offset -6` lowers the atmospheric part if sferics_generator.py runs in parallel). The man-made levels come from ITU-R P.372; the atmospheric levels and the 110 dB reference carrier are design assumptions, see the header of the script.
 
-Typical values: 40-50 dB local station by day, 20-30 dB in the evening, below 20 dB for night-time DX. High noise levels (low SNR) are limited by the DAC hard limiter, with 8 bit the quantization noise limits the usable SNR to roughly 45-50 dB (use `-b 12` or higher for cleaner results).
+Notes: the tilt moves noise power to low frequencies and raises the total power by roughly 6-14 dB compared to white noise. With a single station and an SNR below about 35 dB the DAC may clip (watch the DAC output display); with several stations the headroom is not critical. For wirecast services (Biennophone, TD-HF, Filodiffusione) there is no atmospheric noise, so keep the noise off or very low there.
 
 #### You can also use add-ons like the AMWaveSynthPropagationSimulator https://github.com/radiolab81/AMWaveSynthPropagationSimulator to externally modify the carriers of the AMWaveSynth, for example to simulate day and night propagation or grayline transitions on a real radio.
 
