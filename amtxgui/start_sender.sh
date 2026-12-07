@@ -10,11 +10,17 @@ SDR_REMOTE_FL2k=false
 # ************ SDR Settings ******************
 
 MOD_ARGS=""
-USE_INT32_MATH_VERSION=true
-USE_5MSPS_VERSION=false  # Status-Variable initialisieren
+USE_5MSPS_VERSION=false  # wird auf true gesetzt, sobald eine Frequenz > 1250 kHz vorkommt
 
-# Wir verarbeiten die Argumente in 4er-Blöcken (Freq, BW, URL, Port)
+# Wir verarbeiten die Argumente in Blöcken (Freq, BW, URL, Port [, Modus])
+# Modus (optional): AM (Default) oder CQUAM (C-QUAM Stereo, Motorola)
 while (( "$#" >= 4 )); do
+    MODE="AM"
+    SHIFT_N=4
+    if [[ "${5^^}" =~ ^(AM|CQUAM|C-QUAM)$ ]]; then
+        [[ "${5^^}" != "AM" ]] && MODE="CQUAM"
+        SHIFT_N=5
+    fi
     FREQ=$1
     BW=$(echo "$2 * 1000" | bc | cut -d'.' -f1)
     URL=$3
@@ -32,38 +38,36 @@ while (( "$#" >= 4 )); do
         USE_5MSPS_VERSION=true
     fi
 
-    echo "Starte ffmpeg Instanz: $FREQ (-> $FREQ_HZ Hz) | BW: $BW Hz | Port: $PORT"
+    echo "Starte ffmpeg Instanz: $FREQ (-> $FREQ_HZ Hz) | BW: $BW Hz | Port: $PORT | Modus: $MODE"
+
+    # C-QUAM Kanäle benötigen Stereo (interleaved L/R), AM Kanäle Mono
+    if [ "$MODE" = "CQUAM" ]; then
+        CH=2
+        MOD_SUFFIX=":q"
+    else
+        CH=1
+        MOD_SUFFIX=""
+    fi
    
     # ffmpeg -i "$URL" -af "lowpass=f=${BW}000" -f mpegts udp://127.0.0.1:$PORT &
-    ffmpeg -stream_loop -1 -re -i "$URL" -af "lowpass=f=${BW}, volume=0.8, acompressor=threshold=-10dB:ratio=4"   -f u8 -ar 25000 -ac 1 udp://127.0.0.1:$PORT &    
+    ffmpeg -stream_loop -1 -re -i "$URL" -af "lowpass=f=${BW}, volume=0.8, acompressor=threshold=-10dB:ratio=4"   -f u8 -ar 25000 -ac $CH udp://127.0.0.1:$PORT &
     
     # Den String für am_modulator zusammenbauen
     #MOD_ARGS="$MOD_ARGS $PORT:$(($FREQ*1000))"
     # Den String für am_modulator zusammenbauen (nutzt die saubere Hz-Variable)
-    MOD_ARGS="$MOD_ARGS $PORT:$FREQ_HZ"
+    MOD_ARGS="$MOD_ARGS $PORT:$FREQ_HZ$MOD_SUFFIX"
 
-    shift 4 # Die nächsten 4 Parameter nehmen
+    shift $SHIFT_N # Die nächsten Parameter nehmen
 done
 
 
-if [ "$USE_INT32_MATH_VERSION" = true ]; then
-    # Entscheidung, welcher Modulator gestartet wird
-    if [ "$USE_5MSPS_VERSION" = true ]; then
-        echo "Frequenz > 1250 erkannt. Starte Modulator: ./am_modulator_5MSPS $MOD_ARGS"
-        ./am_modulator_5MSPS -b $SDR_DAC_BITS -s $SDR_SAMPLERATE $MOD_ARGS &
-    else
-        echo "Alle Frequenzen <= 1250. Starte Modulator: ./am_modulator $MOD_ARGS"
-        ./am_modulator -b $SDR_DAC_BITS -s $SDR_SAMPLERATE $MOD_ARGS &
-    fi
+# Entscheidung, welcher Modulator gestartet wird
+if [ "$USE_5MSPS_VERSION" = true ]; then
+    echo "Frequenz > 1250 erkannt. Starte Modulator: ./am_modulator_5MSPS $MOD_ARGS"
+    ./am_modulator_5MSPS -b $SDR_DAC_BITS -s $SDR_SAMPLERATE $MOD_ARGS &
 else
-    # Entscheidung, welcher Modulator gestartet wird
-    if [ "$USE_5MSPS_VERSION" = true ]; then
-        echo "Frequenz > 1250 erkannt. Starte Modulator: ./am_modulator_5MSPS $MOD_ARGS"
-        ./am_modulator_5MSPS $MOD_ARGS &
-    else
-        echo "Alle Frequenzen <= 1250. Starte Modulator: ./am_modulator $MOD_ARGS"
-        ./am_modulator $MOD_ARGS &
-    fi
+    echo "Alle Frequenzen <= 1250. Starte Modulator: ./am_modulator $MOD_ARGS"
+    ./am_modulator -b $SDR_DAC_BITS -s $SDR_SAMPLERATE $MOD_ARGS &
 fi
 
 sleep 3
