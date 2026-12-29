@@ -17,6 +17,8 @@
 #include <string.h>
 #include <getopt.h> // Für Befehlszeilenparameter
 #include <strings.h>
+#include <time.h>
+#include <errno.h>
 
 #define INTER_RATE   2500000.0f 
 #define RING_SIZE    1048576
@@ -33,6 +35,26 @@
 #define PILOT_HZ       25.0
 #define AUDIO_RATE_HZ  25000.0
 #define PILOT_INC      ((uint32_t)(4294967296.0 * PILOT_HZ / AUDIO_RATE_HZ))
+
+// --- SOFTWARE-PACING (RAW HF Ausgabe) ---
+// Der Modulator rechnet schneller als Echtzeit. Ohne Bremse laeuft er los, bis alle
+// Puffer (Kernel, Netzwerk, Empfaenger) voll sind, und haengt dann in send().
+// Deshalb darf er der Uhr nur um einen begrenzten Vorlauf ("Lead") voraus sein.
+#define TARGET_LEAD_US  80000.0   // gewuenschter Vorlauf: 80 ms
+#define MAX_LEAD_US     150000.0  // ab hier wird gebremst: 150 ms
+
+static double monotonic_us(void) {
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return ts.tv_sec * 1e6 + ts.tv_nsec / 1e3;
+}
+
+static void sleep_us(double us) {
+    struct timespec req;
+    req.tv_sec  = (time_t)(us / 1e6);
+    req.tv_nsec = (long)((us - req.tv_sec * 1e6) * 1e3);
+    while (nanosleep(&req, &req) == -1 && errno == EINTR) { }
+}
 
 // Globale NCO Sinus-Tabelle
 int16_t sine_lut[LUT_SIZE];
@@ -266,27 +288,30 @@ int main(int argc, char *argv[]) {
     float init_noise_snr = 1000.0f; // -n <snr_db>: Rauschteppich beim Start (Default: aus)
     int init_noise_tilt = 0;        // -T: P.372-Neigung beim Start (Default: weiss)
     float sample_rate_msps = 10.0f;
+    int pacing = 1;                 // -P schaltet das Software-Pacing ab
     
     int opt;
-    while ((opt = getopt(argc, argv, "b:s:n:T")) != -1) {
+    while ((opt = getopt(argc, argv, "b:s:n:TP")) != -1) {
         switch (opt) {
             case 'b': bit_depth = atoi(optarg); break;
             case 's': sample_rate_msps = atof(optarg); break;
             case 'n': init_noise_snr = atof(optarg); break;
             case 'T': init_noise_tilt = 1; break;
+            case 'P': pacing = 0; break;
             default:
-                fprintf(stderr, "Nutzung: %s [-b bits] [-s msps] [-n snr_db] [-T] <port1:freq1> ...\n", argv[0]);
+                fprintf(stderr, "Nutzung: %s [-b bits] [-s msps] [-n snr_db] [-T] [-P] <port1:freq1> ...\n", argv[0]);
                 return 1;
         }
     }
 
     if (optind >= argc) {
-        fprintf(stderr, "Nutzung: %s [-b bits] [-s msps] [-n snr_db] [-T] <port1:freq1> <port2:freq2> ...\n", argv[0]);
+        fprintf(stderr, "Nutzung: %s [-b bits] [-s msps] [-n snr_db] [-T] [-P] <port1:freq1> <port2:freq2> ...\n", argv[0]);
         fprintf(stderr, "Optionen:\n");
         fprintf(stderr, "  -b <bits> : 8 (Default), 10, 12, 14, 16 Bit Skalierung\n");
         fprintf(stderr, "  -s <msps> : Ausgangs-Samplerate in MSPS (5, 10 (Default), 12.5, 25)\n");
         fprintf(stderr, "  -n <dB>   : Rauschteppich beim Start (SNR eines Traegers in 9 kHz); Laufzeit-Steuerung per UDP Port 8890\n");
         fprintf(stderr, "  -T        : Rauschteppich mit P.372-Neigung (SNR gilt bei 1 MHz, tiefer mehr Rauschen) statt weiss\n");
+        fprintf(stderr, "  -P        : Software-Pacing abschalten (Takt dann allein durch den TCP-Rueckstau des Empfaengers)\n");
         fprintf(stderr, "Kanalformat: port:freq[:q]  (q = C-QUAM Stereo, Eingang u8 interleaved L/R, 25 kSPS)\n");
         fprintf(stderr, "Beispiele:\n");
         fprintf(stderr, "  Default : %s 1234:603000 1235:828000\n", argv[0]);
@@ -384,6 +409,11 @@ int main(int argc, char *argv[]) {
     uint8_t *dac_out = malloc(dac_max_samples * 2);
 
     int debug_counter = 0;
+
+    // Pacing: Echtzeit-Referenz ist die tatsaechliche Ausgabe-Samplerate
+    const double out_rate = (double)current_inter_rate * out_multiplier;
+    const double pace_start_us = monotonic_us();   // erst ab Verbindungsaufbau
+    double cumulative_realtime_us = 0.0;
     
     // Skalierungsfaktor für den DAC. Verhindert Übersteuerung bei der Summierung.
     // Ein höherer Wert macht das Gesamtsignal leiser.
@@ -615,6 +645,14 @@ int main(int argc, char *argv[]) {
         // Bytes für send() berechnen (out_idx = Anzahl der Samples. Bei > 8 Bit = 2 Bytes/Sample)
         size_t bytes_to_send = out_idx * (bit_depth > 8 ? 2 : 1);
         send(client_fd, dac_out, bytes_to_send, 0);
+
+        // --- PACING: Vorlauf begrenzen ---
+        if (pacing) {
+            cumulative_realtime_us += (double)out_idx / out_rate * 1e6;
+            double lead_us = cumulative_realtime_us - (monotonic_us() - pace_start_us);
+            if (lead_us > MAX_LEAD_US) sleep_us(lead_us - TARGET_LEAD_US);
+        }
+        // --- ENDE PACING ---
     }
     
     free(dac_out);
