@@ -7,6 +7,7 @@ SDR_SAMPLERATE=${SDR_SAMPLERATE:-10.0}
 SDR_IP=${SDR_IP:-127.0.0.1}
 SDR_PORT=${SDR_PORT:-1234}
 SDR_REMOTE_FL2k=${SDR_REMOTE_FL2k:-false}
+SDR_CTRL_PORT=${SDR_CTRL_PORT:-5000}   # Control-Port von parlioSDR/smiSDR (nicht fl2k)
 SDR_DAC_UNSIGNED=${SDR_DAC_UNSIGNED:-false}   # true = Offset-Binaer (0..2^bits-1) fuer R2R-DACs; false = signed (fl2k_tcp)
 # ************ SDR Settings ******************
 
@@ -71,6 +72,16 @@ else
     DAC_FORMAT_OPT=""
 fi
 
+# Sendet einen Befehl an den Control-Port (parlioSDR/smiSDR), je Befehl eine Verbindung.
+# Nutzt /dev/tcp der bash, netcat wird nicht benoetigt.
+sdr_cmd() {
+    echo "SDR-Befehl an $SDR_IP:$SDR_CTRL_PORT: $1"
+    timeout 2 bash -c 'exec 3<>"/dev/tcp/$0/$1" || exit 1; printf "%s\n" "$2" >&3; timeout 1 cat <&3; true' \
+        "$SDR_IP" "$SDR_CTRL_PORT" "$1" 2>/dev/null \
+        || echo "WARNUNG: Befehl '$1' nicht zugestellt (Port $SDR_CTRL_PORT nicht erreichbar?)"
+    sleep 0.2
+}
+
 # Entscheidung, welcher Modulator gestartet wird
 if [ "$USE_5MSPS_VERSION" = true ]; then
     echo "Frequenz > 1250 erkannt. Starte Modulator: ./am_modulator_5MSPS $MOD_ARGS"
@@ -88,6 +99,10 @@ if [[ "$SDR_IP" != "127.0.0.1" || "$SDR_PORT" != 1234 ]]; then
        # Startet die Brücke SERVER -> [CLIENT -> socat -> SERVER] -> CLIENT im Hintergrund
        socat TCP4:localhost:12345,nodelay TCP4-LISTEN:1234,reuseaddr,nodelay &
     else
+       # Gegenseite einstellen, BEVOR die Datenverbindung steht (ein Moduswechsel wuerde sie trennen)
+       sdr_cmd "mode raw"
+       if [ "$SDR_DAC_BITS" -gt 8 ]; then sdr_cmd "width 16"; else sdr_cmd "width 8"; fi
+       sdr_cmd "rate $SDR_SAMPLERATE"
        # Startet die Brücke SERVER -> [CLIENT -> socat -> CLIENT] -> SERVER im Hintergrund
        # 'forever' sorgt dafür, dass socat bei Verbindungsabbruch neu versucht
        socat -u TCP4:localhost:12345,nodelay TCP4:$SDR_IP:$SDR_PORT,nodelay &
