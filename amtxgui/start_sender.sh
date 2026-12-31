@@ -7,6 +7,7 @@ SDR_SAMPLERATE=10.0
 SDR_IP="127.0.0.1"
 SDR_PORT=1234
 SDR_REMOTE_FL2k=false
+SDR_DAC_UNSIGNED=false   # true = Offset-Binaer (0..2^bits-1) fuer R2R-DACs; false = signed (fl2k_tcp)
 # ************ SDR Settings ******************
 
 MOD_ARGS=""
@@ -61,13 +62,22 @@ while (( "$#" >= 4 )); do
 done
 
 
+if [ "$SDR_DAC_UNSIGNED" = true ]; then
+    DAC_FORMAT_OPT="-U"
+    if [[ "$SDR_REMOTE_FL2k" = true || ( "$SDR_IP" = "127.0.0.1" && "$SDR_PORT" = 1234 ) ]]; then
+        echo "WARNUNG: SDR_DAC_UNSIGNED=true, die Einstellungen sehen aber nach fl2k_tcp aus (erwartet signed)."
+    fi
+else
+    DAC_FORMAT_OPT=""
+fi
+
 # Entscheidung, welcher Modulator gestartet wird
 if [ "$USE_5MSPS_VERSION" = true ]; then
     echo "Frequenz > 1250 erkannt. Starte Modulator: ./am_modulator_5MSPS $MOD_ARGS"
-    ./am_modulator_5MSPS -b $SDR_DAC_BITS -s $SDR_SAMPLERATE $MOD_ARGS &
+    ./am_modulator_5MSPS -b $SDR_DAC_BITS -s $SDR_SAMPLERATE $DAC_FORMAT_OPT $MOD_ARGS &
 else
     echo "Alle Frequenzen <= 1250. Starte Modulator: ./am_modulator $MOD_ARGS"
-    ./am_modulator -b $SDR_DAC_BITS -s $SDR_SAMPLERATE $MOD_ARGS &
+    ./am_modulator -b $SDR_DAC_BITS -s $SDR_SAMPLERATE $DAC_FORMAT_OPT $MOD_ARGS &
 fi
 
 sleep 3
