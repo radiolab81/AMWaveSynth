@@ -9,6 +9,7 @@
 #include <FL/Fl_Double_Window.H>
 #include <FL/Fl_Table_Row.H>
 #include <FL/Fl_Button.H>
+#include <FL/Fl_Check_Button.H>
 #include <FL/Fl_Input.H>
 #include <FL/Fl_Choice.H>
 #include <FL/Fl_Input_Choice.H>
@@ -26,6 +27,7 @@
 #include <sstream>
 #include <regex>
 #include <algorithm>
+#include <cstdlib>
 
 struct Station { std::string freq, bw, name, url, mode = "AM"; };  // mode: "AM" oder "C-QUAM"
 
@@ -37,7 +39,8 @@ static std::string norm_mode(const std::string& m) {
 struct LangSet {
     std::string win_title, col_freq, col_bw, col_name, col_url, btn_start, btn_stop, status_label, 
                  menu_file, menu_load, menu_save, menu_sender, menu_add, menu_del, menu_lang,
-                 dlg_title, dlg_plan, dlg_freq, dlg_bw, dlg_prog, dlg_url, dlg_btn, err_freq, err_title;
+                 dlg_title, dlg_plan, dlg_freq, dlg_bw, dlg_prog, dlg_url, dlg_btn, err_freq, err_title,
+                 menu_mod, menu_settings, set_title, set_bits, set_unsigned, set_rate, set_sdrip, set_sdrport, set_remote, set_fl2k_auto, set_fl2k, set_note, dlg_save;
 };
 
 void trim_r(std::string &s) {
@@ -51,11 +54,16 @@ std::string clean_str(std::string v) {
 }
 
 std::map<std::string, LangSet> LANGUAGES = {
-    {"DE", {"AM Transmission Multi-Stream Control", "Frequenz", "Bandbreite", "Programmname", "URL", "ALLE Sender STARTEN", "ALLE Sender STOPPEN", "Modulator Status (fl2k_tcp or ext.SDR):", "Datei", "Laden", "Speichern", "Sender", "Hinzufügen", "Entfernen", "Sprache", "Sender-Parameter", "Frequenzplan:", "Frequenz:", "Audiobandbreite:", "Programm wählen:", "Programm-URL:", "Hinzufügen", "Frequenz belegt!", "Fehler"}},
-    {"EN", {"AM Transmission Multi-Stream Control", "Frequency", "Bandwidth", "Program Name", "URL", "START ALL STATIONS", "STOP ALL STATIONS", "Modulator Status (fl2k_tcp or ext.SDR):", "File", "Load", "Save", "Station", "Add", "Remove", "Language", "Station Parameters", "Frequency Plan:", "Frequency:", "Audio Bandwidth:", "Select Program:", "Program URL:", "Add", "Frequency occupied!", "Error"}},
-    {"FR", {"AM Transmission Multi-Stream Control", "Fréquence", "Bande passante", "Nom du programme", "URL", "DÉMARRER TOUS LES ÉMETTEURS", "ARRÊTER TOUS LES ÉMETTEURS", "Statut du modulateur (fl2k_tcp or ext.SDR) :", "Fichier", "Charger", "Enregistrer", "Émetteur", "Ajouter", "Supprimer", "Langue", "Paramètres de l'émetteur", "Plan de fréquences :", "Fréquence :", "Bande passante audio :", "Choisir le programme :", "URL du programme :", "Ajouter", "Fréquence occupée !", "Erreur"}},
-    {"IT", {"AM Transmission Multi-Stream Control", "Frequenza", "Larghezza di banda", "Nome programma", "URL", "AVVIA TUTTE LE STAZIONI", "FERMA TUTTE LE STAZIONI", "Stato modulatore (fl2k_tcp or ext.SDR):", "File", "Carica", "Salva", "Stazione", "Aggiungi", "Rimuovi", "Lingua", "Parametri della stazione", "Piano di frequenza:", "Frequenza:", "Larghezza di banda audio:", "Seleziona programma:", "URL del programma:", "Aggiungi", "Frequenza occupata!", "Errore"}},
-    {"JA", {"AMマルチストリーム送信制御", "周波数", "帯域幅", "番組名", "URL", "全送信機を開始", "全送信機を停止", "変調器ステータス (fl2k_tcp or ext.SDR):", "ファイル", "読み込み", "保存", "送信局", "追加", "削除", "言語 (Language)", "送信パラメータ", "周波数プラン:", "周波数:", "音声帯域幅:", "番組を選択:", "番組URL:", "追加", "周波数が重複しています！", "エラー"}}
+    {"DE", {"AM Transmission Multi-Stream Control", "Frequenz", "Bandbreite", "Programmname", "URL", "ALLE Sender STARTEN", "ALLE Sender STOPPEN", "Modulator Status (fl2k_tcp or ext.SDR):", "Datei", "Laden", "Speichern", "Sender", "Hinzufügen", "Entfernen", "Sprache", "Sender-Parameter", "Frequenzplan:", "Frequenz:", "Audiobandbreite:", "Programm wählen:", "Programm-URL:", "Hinzufügen", "Frequenz belegt!", "Fehler",
+            "Modulator", "Einstellungen ...", "Modulator-Einstellungen", "DAC-Bittiefe:", "DAC-Ausgabe unsigned (Offset-Binär für R2R, nicht für fl2k_tcp)", "Samplerate (MSPS):", "SDR-IP (Brücke):", "SDR-Port:", "Remote-fl2k-Modus", "fl2k-Skript automatisch starten", "fl2k-Befehl:", "Änderungen gelten ab dem nächsten Start der Sender.", "Speichern"}},
+    {"EN", {"AM Transmission Multi-Stream Control", "Frequency", "Bandwidth", "Program Name", "URL", "START ALL STATIONS", "STOP ALL STATIONS", "Modulator Status (fl2k_tcp or ext.SDR):", "File", "Load", "Save", "Station", "Add", "Remove", "Language", "Station Parameters", "Frequency Plan:", "Frequency:", "Audio Bandwidth:", "Select Program:", "Program URL:", "Add", "Frequency occupied!", "Error",
+            "Modulator", "Settings ...", "Modulator Settings", "DAC bit depth:", "Unsigned DAC output (offset binary for R2R, not for fl2k_tcp)", "Sample rate (MSPS):", "SDR IP (bridge):", "SDR port:", "Remote fl2k mode", "Start fl2k script automatically", "fl2k command:", "Changes apply the next time the stations are started.", "Save"}},
+    {"FR", {"AM Transmission Multi-Stream Control", "Fréquence", "Bande passante", "Nom du programme", "URL", "DÉMARRER TOUS LES ÉMETTEURS", "ARRÊTER TOUS LES ÉMETTEURS", "Statut du modulateur (fl2k_tcp or ext.SDR) :", "Fichier", "Charger", "Enregistrer", "Émetteur", "Ajouter", "Supprimer", "Langue", "Paramètres de l'émetteur", "Plan de fréquences :", "Fréquence :", "Bande passante audio :", "Choisir le programme :", "URL du programme :", "Ajouter", "Fréquence occupée !", "Erreur",
+            "Modulateur", "Paramètres ...", "Paramètres du modulateur", "Profondeur DAC :", "Sortie DAC non signée (binaire décalé pour R2R, pas pour fl2k_tcp)", "Fréquence d'échantillonnage (MSPS) :", "IP du SDR (pont) :", "Port du SDR :", "Mode fl2k distant", "Lancer le script fl2k automatiquement", "Commande fl2k :", "Les changements s’appliquent au prochain démarrage des émetteurs.", "Enregistrer"}},
+    {"IT", {"AM Transmission Multi-Stream Control", "Frequenza", "Larghezza di banda", "Nome programma", "URL", "AVVIA TUTTE LE STAZIONI", "FERMA TUTTE LE STAZIONI", "Stato modulatore (fl2k_tcp or ext.SDR):", "File", "Carica", "Salva", "Stazione", "Aggiungi", "Rimuovi", "Lingua", "Parametri della stazione", "Piano di frequenza:", "Frequenza:", "Larghezza di banda audio:", "Seleziona programma:", "URL del programma:", "Aggiungi", "Frequenza occupata!", "Errore",
+            "Modulatore", "Impostazioni ...", "Impostazioni del modulatore", "Profondità DAC:", "Uscita DAC senza segno (binario con offset per R2R, non per fl2k_tcp)", "Frequenza di campionamento (MSPS):", "IP SDR (ponte):", "Porta SDR:", "Modo fl2k remoto", "Avvia automaticamente lo script fl2k", "Comando fl2k:", "Le modifiche valgono dal prossimo avvio delle stazioni.", "Salva"}},
+    {"JA", {"AMマルチストリーム送信制御", "周波数", "帯域幅", "番組名", "URL", "全送信機を開始", "全送信機を停止", "変調器ステータス (fl2k_tcp or ext.SDR):", "ファイル", "読み込み", "保存", "送信局", "追加", "削除", "言語 (Language)", "送信パラメータ", "周波数プラン:", "周波数:", "音声帯域幅:", "番組を選択:", "番組URL:", "追加", "周波数が重複しています！", "エラー",
+            "変調器", "設定 ...", "変調器の設定", "DAC ビット深度:", "DAC 出力を符号なしにする (R2R 用オフセットバイナリ、fl2k_tcp では使用不可)", "サンプルレート (MSPS):", "SDR の IP (ブリッジ):", "SDR ポート:", "リモート fl2k モード", "fl2k スクリプトを自動起動", "fl2k コマンド:", "変更は次回の送信開始時から有効になります。", "保存"}}
 };
 
 class StatusLight : public Fl_Box {
@@ -165,13 +173,95 @@ public:
     Station get_result() { return {c_freq->value()?c_freq->value():"", c_bw->value()?c_bw->value():"", c_name->value()?c_name->value():"", i_url->value(), c_mode->value()==1 ? "C-QUAM" : "AM"}; }
 };
 
+// Einstellungen: dieselbe Datei und dieselben Schluessel wie in amtxgui.py
+static const char* SETTINGS_FILE = "amtx_settings.json";
+static const std::vector<std::string> BOOL_KEYS = {"unsigned", "remote", "fl2k_auto"};
+typedef std::map<std::string, std::string> Settings;
+
+static Settings default_settings() {
+    return {{"lang","DE"}, {"bits","8"}, {"unsigned","false"}, {"rate","10"}, {"sdr_ip","127.0.0.1"}, {"sdr_port","1234"},
+            {"remote","false"}, {"fl2k_auto","true"}, {"fl2k_cmd","sudo ./start_fl2k.sh"}};
+}
+
+static void load_settings(Settings& s) {
+    std::ifstream f(SETTINGS_FILE); if(!f) return;
+    std::stringstream ss; ss << f.rdbuf(); std::string j = ss.str();
+    std::regex re("\"([a-z0-9_]+)\"\\s*:\\s*(\"((?:[^\"\\\\]|\\\\.)*)\"|true|false)");
+    for(std::sregex_iterator it(j.begin(), j.end(), re), end; it != end; ++it) {
+        std::string raw = (*it)[2].str();
+        if(raw[0] == '"') {
+            std::string in = (*it)[3].str(), out;
+            for(size_t i=0;i<in.size();i++) { if(in[i]=='\\' && i+1<in.size()) i++; out += in[i]; }
+            raw = out;
+        }
+        s[(*it)[1].str()] = raw;
+    }
+}
+
+static void save_settings(const Settings& s) {
+    std::ofstream f(SETTINGS_FILE); f << "{";
+    const char* sep = "\n";
+    for(auto const& [k,v] : s) {
+        f << sep << "  \"" << k << "\": "; sep = ",\n";
+        if(std::find(BOOL_KEYS.begin(), BOOL_KEYS.end(), k) != BOOL_KEYS.end()) { f << (v=="true" ? "true" : "false"); continue; }
+        f << '"'; for(char ch : v) { if(ch=='"' || ch=='\\') f << '\\'; f << ch; } f << '"';
+    }
+    f << "\n}\n";
+}
+
+// Text fuer die Shell in einfache Anfuehrungszeichen setzen
+static std::string sh_quote(const std::string& v) {
+    std::string out = "'"; for(char ch : v) { if(ch=='\'') out += "'\\''"; else out += ch; } return out + "'";
+}
+
+class SettingsDialog : public Fl_Double_Window {
+    Fl_Choice *c_bits, *c_rate; Fl_Check_Button *k_unsigned, *k_remote, *k_auto; Fl_Input *i_ip, *i_port, *i_cmd;
+    bool confirmed = false;
+    static void select(Fl_Choice* c, const std::string& v) {
+        for(int i=0;i<c->size()-1;i++) if(c->text(i) && v==c->text(i)) { c->value(i); return; }
+        c->add(v.c_str()); c->value(c->size()-2);
+    }
+public:
+    bool is_confirmed() const { return confirmed; }
+    SettingsDialog(const LangSet& L, Settings& s) : Fl_Double_Window(620, 350, L.set_title.c_str()) {
+        set_modal();
+        c_bits = new Fl_Choice(300, 10, 100, 25, L.set_bits.c_str());
+        for(int b=8;b<=16;b++) c_bits->add(std::to_string(b).c_str());
+        select(c_bits, s["bits"]);
+        k_unsigned = new Fl_Check_Button(20, 40, 580, 25, L.set_unsigned.c_str());
+        c_rate = new Fl_Choice(300, 70, 100, 25, L.set_rate.c_str());
+        for(auto r : {"5","10","12.5","25"}) c_rate->add(r);
+        select(c_rate, s["rate"]);
+        i_ip = new Fl_Input(300, 100, 300, 25, L.set_sdrip.c_str()); i_ip->value(s["sdr_ip"].c_str());
+        i_port = new Fl_Input(300, 130, 100, 25, L.set_sdrport.c_str()); i_port->value(s["sdr_port"].c_str());
+        k_remote = new Fl_Check_Button(20, 160, 580, 25, L.set_remote.c_str());
+        k_auto = new Fl_Check_Button(20, 190, 580, 25, L.set_fl2k_auto.c_str());
+        i_cmd = new Fl_Input(300, 220, 300, 25, L.set_fl2k.c_str()); i_cmd->value(s["fl2k_cmd"].c_str());
+        Fl_Box* note = new Fl_Box(20, 250, 580, 40, L.set_note.c_str()); note->align(FL_ALIGN_LEFT|FL_ALIGN_INSIDE|FL_ALIGN_WRAP);
+        k_unsigned->value(s["unsigned"]=="true"); k_remote->value(s["remote"]=="true"); k_auto->value(s["fl2k_auto"]=="true");
+        Fl_Button* b = new Fl_Button(220, 300, 180, 35, L.dlg_save.c_str());
+        b->callback([](Fl_Widget*, void* d){ SettingsDialog* o=(SettingsDialog*)d; o->confirmed=true; o->hide(); }, this);
+        end();
+    }
+    void store(Settings& s) {
+        s["bits"] = c_bits->text(); s["rate"] = c_rate->text();
+        s["unsigned"] = k_unsigned->value() ? "true" : "false";
+        s["remote"] = k_remote->value() ? "true" : "false";
+        s["fl2k_auto"] = k_auto->value() ? "true" : "false";
+        s["sdr_ip"] = i_ip->value(); s["sdr_port"] = i_port->value(); s["fl2k_cmd"] = i_cmd->value();
+    }
+};
+
 class RadioApp {
 public:
     Fl_Double_Window* win; StationTable* table; StatusLight *ampel; Fl_Box *lbl_status;
     Fl_Button *btn_start, *btn_stop; Fl_Menu_Bar* menu;
     std::string current_lang = "DE"; std::map<std::string, std::string> station_db;
+    Settings settings = default_settings();
 
     RadioApp() {
+        load_settings(settings);
+        if(LANGUAGES.count(settings["lang"])) current_lang = settings["lang"];
         win = new Fl_Double_Window(950, 480);
         menu = new Fl_Menu_Bar(0, 0, 950, 30);
         table = new StationTable(10, 40, 930, 350);
@@ -234,13 +324,32 @@ public:
         menu->add((L.menu_file+"/"+L.menu_save).c_str(), 0, save_csv_cb, this);
         menu->add((L.menu_sender+"/"+L.menu_add).c_str(), 0, add_cb, this);
         menu->add((L.menu_sender+"/"+L.menu_del).c_str(), 0, del_cb, this);
+        menu->add((LANGUAGES[current_lang].menu_mod+"/"+LANGUAGES[current_lang].menu_settings).c_str(), 0, settings_cb, this);
         const char* lc[] = {"DE", "EN", "FR", "IT", "JA"};
         for(int i=0; i<5; i++){
             menu->add(("Language/"+std::string(lc[i])).c_str(), 0, [](Fl_Widget* w, void* d){
                 RadioApp* a=(RadioApp*)d; const Fl_Menu_Item* m=((Fl_Menu_Bar*)w)->mvalue();
-                if(m && m->label()) { a->current_lang = m->label(); a->update_ui(); }
+                if(m && m->label()) { a->current_lang = m->label(); a->settings["lang"] = a->current_lang; save_settings(a->settings); a->update_ui(); }
             }, this);
         } win->redraw();
+    }
+
+    static void settings_cb(Fl_Widget*, void* d) {
+        RadioApp* a=(RadioApp*)d;
+        SettingsDialog dlg(LANGUAGES[a->current_lang], a->settings);
+        dlg.show();
+        while(dlg.shown()) Fl::wait();
+        if(dlg.is_confirmed()) { dlg.store(a->settings); save_settings(a->settings); }
+    }
+
+    // Umgebungsvariablen fuer start_sender.sh (werden an xterm vererbt)
+    void export_env() {
+        setenv("SDR_DAC_BITS", settings["bits"].c_str(), 1);
+        setenv("SDR_DAC_UNSIGNED", settings["unsigned"].c_str(), 1);
+        setenv("SDR_SAMPLERATE", settings["rate"].c_str(), 1);
+        setenv("SDR_IP", settings["sdr_ip"].c_str(), 1);
+        setenv("SDR_PORT", settings["sdr_port"].c_str(), 1);
+        setenv("SDR_REMOTE_FL2k", settings["remote"].c_str(), 1);
     }
 
     static void check_status(void* d) {
@@ -280,9 +389,13 @@ public:
         RadioApp* a=(RadioApp*)d; std::string args=""; int p=1234;
         for(auto& s:a->table->data) args += clean_str(s.freq)+" "+clean_str(s.bw)+" \""+s.url+"\" "+std::to_string(p++)+" "+(norm_mode(s.mode)=="C-QUAM" ? "CQUAM " : "AM ");
         if(args=="") return;
-	std::string cmd = "xterm -T 'AM-Broadcaster' -e /bin/bash -c 'exec ./start_sender.sh " + args + "' &";
+	std::string cmd = "xterm -T 'AM-Broadcaster' -e /bin/bash -c '/bin/bash ./start_sender.sh " + args + "|| read -r -p \"Start fehlgeschlagen - Enter zum Schliessen\"' &";
+        a->export_env();
 	std::system(cmd.c_str());
-        std::system("xterm -T 'fl2k_tcp DAC Transfer' -e /bin/bash -c 'sudo ./start_fl2k.sh' &");
+        if(a->settings["fl2k_auto"] == "true") {
+            std::string fl = "xterm -T 'fl2k_tcp DAC Transfer' -e /bin/bash -c " + sh_quote(a->settings["fl2k_cmd"]) + " &";
+            std::system(fl.c_str());
+        }
     }
 
     static void stop_all_cb(Fl_Widget*, void* d){ std::system("/bin/bash stop_sender.sh"); }
