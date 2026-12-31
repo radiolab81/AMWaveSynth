@@ -2,12 +2,12 @@
 echo "--- MULTI-SENDER START ---"
 
 # ************ SDR Settings ******************
-SDR_DAC_BITS=8
-SDR_SAMPLERATE=10.0
-SDR_IP="127.0.0.1"
-SDR_PORT=1234
-SDR_REMOTE_FL2k=false
-SDR_DAC_UNSIGNED=false   # true = Offset-Binaer (0..2^bits-1) fuer R2R-DACs; false = signed (fl2k_tcp)
+SDR_DAC_BITS=${SDR_DAC_BITS:-8}
+SDR_SAMPLERATE=${SDR_SAMPLERATE:-10.0}
+SDR_IP=${SDR_IP:-127.0.0.1}
+SDR_PORT=${SDR_PORT:-1234}
+SDR_REMOTE_FL2k=${SDR_REMOTE_FL2k:-false}
+SDR_DAC_UNSIGNED=${SDR_DAC_UNSIGNED:-false}   # true = Offset-Binaer (0..2^bits-1) fuer R2R-DACs; false = signed (fl2k_tcp)
 # ************ SDR Settings ******************
 
 MOD_ARGS=""

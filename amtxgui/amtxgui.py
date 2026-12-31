@@ -1,6 +1,6 @@
 import tkinter as tk
 from tkinter import ttk, messagebox, filedialog
-import csv, os, re, subprocess, stat
+import csv, json, os, re, subprocess, stat
 
 # --- Lokalisierungs-Daten ---
 LANGUAGES = {
@@ -14,6 +14,19 @@ LANGUAGES = {
         "menu_lang": "Sprache", "dlg_title": "Sender-Parameter",
         "dlg_plan": "Frequenzplan:", "dlg_freq": "Frequenz:", "dlg_bw": "Audiobandbreite:",
         "dlg_prog": "Programm wählen:", "dlg_url": "Programm-URL:", "dlg_mode": "Modulation:", "dlg_btn": "Hinzufügen",
+        "menu_mod": "Modulator",
+        "menu_settings": "Einstellungen ...",
+        "set_title": "Modulator-Einstellungen",
+        "set_bits": "DAC-Bittiefe:",
+        "set_unsigned": "DAC-Ausgabe unsigned (Offset-Binär für R2R, nicht für fl2k_tcp)",
+        "set_rate": "Samplerate (MSPS):",
+        "set_sdrip": "SDR-IP (Brücke):",
+        "set_sdrport": "SDR-Port:",
+        "set_remote": "Remote-fl2k-Modus",
+        "set_fl2k_auto": "fl2k-Skript automatisch starten",
+        "set_fl2k": "fl2k-Befehl:",
+        "set_note": "Änderungen gelten ab dem nächsten Start der Sender.",
+        "dlg_save": "Speichern",
         "err_freq": "Frequenz belegt!", "err_title": "Fehler"
     },
     "EN": {
@@ -26,6 +39,19 @@ LANGUAGES = {
         "menu_lang": "Language", "dlg_title": "Station Parameters",
         "dlg_plan": "Frequency Plan:", "dlg_freq": "Frequency:", "dlg_bw": "Audio Bandwidth:",
         "dlg_prog": "Select Program:", "dlg_url": "Program URL:", "dlg_mode": "Modulation:", "dlg_btn": "Add",
+        "menu_mod": "Modulator",
+        "menu_settings": "Settings ...",
+        "set_title": "Modulator Settings",
+        "set_bits": "DAC bit depth:",
+        "set_unsigned": "Unsigned DAC output (offset binary for R2R, not for fl2k_tcp)",
+        "set_rate": "Sample rate (MSPS):",
+        "set_sdrip": "SDR IP (bridge):",
+        "set_sdrport": "SDR port:",
+        "set_remote": "Remote fl2k mode",
+        "set_fl2k_auto": "Start fl2k script automatically",
+        "set_fl2k": "fl2k command:",
+        "set_note": "Changes apply the next time the stations are started.",
+        "dlg_save": "Save",
         "err_freq": "Frequency occupied!", "err_title": "Error"
     },
     "FR": {
@@ -38,6 +64,19 @@ LANGUAGES = {
         "menu_lang": "Langue", "dlg_title": "Paramètres de l'émetteur",
         "dlg_plan": "Plan de fréquences :", "dlg_freq": "Fréquence :", "dlg_bw": "Bande passante audio :",
         "dlg_prog": "Choisir le programme :", "dlg_url": "URL du programme :", "dlg_mode": "Modulation :", "dlg_btn": "Ajouter",
+        "menu_mod": "Modulateur",
+        "menu_settings": "Paramètres ...",
+        "set_title": "Paramètres du modulateur",
+        "set_bits": "Profondeur DAC :",
+        "set_unsigned": "Sortie DAC non signée (binaire décalé pour R2R, pas pour fl2k_tcp)",
+        "set_rate": "Fréquence d'échantillonnage (MSPS) :",
+        "set_sdrip": "IP du SDR (pont) :",
+        "set_sdrport": "Port du SDR :",
+        "set_remote": "Mode fl2k distant",
+        "set_fl2k_auto": "Lancer le script fl2k automatiquement",
+        "set_fl2k": "Commande fl2k :",
+        "set_note": "Les changements s’appliquent au prochain démarrage des émetteurs.",
+        "dlg_save": "Enregistrer",
         "err_freq": "Fréquence occupée !", "err_title": "Erreur"
     },
     "IT": {
@@ -50,6 +89,19 @@ LANGUAGES = {
         "menu_lang": "Lingua", "dlg_title": "Parametri della stazione",
         "dlg_plan": "Piano di frequenza:", "dlg_freq": "Frequenza:", "dlg_bw": "Larghezza di banda audio:",
         "dlg_prog": "Seleziona programma:", "dlg_url": "URL del programma:", "dlg_mode": "Modulazione:", "dlg_btn": "Aggiungi",
+        "menu_mod": "Modulatore",
+        "menu_settings": "Impostazioni ...",
+        "set_title": "Impostazioni del modulatore",
+        "set_bits": "Profondità DAC:",
+        "set_unsigned": "Uscita DAC senza segno (binario con offset per R2R, non per fl2k_tcp)",
+        "set_rate": "Frequenza di campionamento (MSPS):",
+        "set_sdrip": "IP SDR (ponte):",
+        "set_sdrport": "Porta SDR:",
+        "set_remote": "Modo fl2k remoto",
+        "set_fl2k_auto": "Avvia automaticamente lo script fl2k",
+        "set_fl2k": "Comando fl2k:",
+        "set_note": "Le modifiche valgono dal prossimo avvio delle stazioni.",
+        "dlg_save": "Salva",
         "err_freq": "Frequenza occupata!", "err_title": "Errore"
     },
     "JA": {
@@ -62,6 +114,19 @@ LANGUAGES = {
         "menu_lang": "言語 (Language)", "dlg_title": "送信パラメータ",
         "dlg_plan": "周波数プラン:", "dlg_freq": "周波数:", "dlg_bw": "音声帯域幅:",
         "dlg_prog": "番組を選択:", "dlg_url": "番組URL:", "dlg_mode": "変調方式:", "dlg_btn": "追加",
+        "menu_mod": "変調器",
+        "menu_settings": "設定 ...",
+        "set_title": "変調器の設定",
+        "set_bits": "DAC ビット深度:",
+        "set_unsigned": "DAC 出力を符号なしにする (R2R 用オフセットバイナリ、fl2k_tcp では使用不可)",
+        "set_rate": "サンプルレート (MSPS):",
+        "set_sdrip": "SDR の IP (ブリッジ):",
+        "set_sdrport": "SDR ポート:",
+        "set_remote": "リモート fl2k モード",
+        "set_fl2k_auto": "fl2k スクリプトを自動起動",
+        "set_fl2k": "fl2k コマンド:",
+        "set_note": "変更は次回の送信開始時から有効になります。",
+        "dlg_save": "保存",
         "err_freq": "周波数が重複しています！", "err_title": "エラー"
     }
 }
@@ -136,11 +201,52 @@ class SenderDialog(tk.Toplevel):
             messagebox.showerror(self.lang["err_title"], self.lang["err_freq"]); return
         if all(x.strip() for x in res): self.result = res; self.destroy()
 
+# Standardwerte entsprechen den bisherigen festen Werten in start_sender.sh
+DEFAULT_SETTINGS = {
+    "lang": "DE", "bits": "8", "unsigned": False, "rate": "10", "sdr_ip": "127.0.0.1", "sdr_port": "1234",
+    "remote": False, "fl2k_auto": True, "fl2k_cmd": "sudo ./start_fl2k.sh",
+}
+
+class SettingsDialog(tk.Toplevel):
+    def __init__(self, parent, settings, lang_code):
+        super().__init__(parent)
+        lang = LANGUAGES[lang_code]
+        self.title(lang["set_title"])
+        self.transient(parent); self.wait_visibility(); self.grab_set()
+        self.result = None
+        self.v = {}
+        rows = [("bits", "set_bits", [str(b) for b in range(8, 17)]), ("unsigned", "set_unsigned", "check"),
+                ("rate", "set_rate", ["5", "10", "12.5", "25"]), ("sdr_ip", "set_sdrip", None),
+                ("sdr_port", "set_sdrport", None), ("remote", "set_remote", "check"),
+                ("fl2k_auto", "set_fl2k_auto", "check"), ("fl2k_cmd", "set_fl2k", None)]
+        for i, (key, label, kind) in enumerate(rows):
+            if kind == "check":
+                var = tk.BooleanVar(value=bool(settings[key]))
+                tk.Checkbutton(self, text=lang[label], variable=var).grid(row=i, column=0, columnspan=2, sticky="w", padx=10)
+            else:
+                var = tk.StringVar(value=str(settings[key]))
+                tk.Label(self, text=lang[label]).grid(row=i, column=0, sticky="w", padx=10, pady=3)
+                if kind:
+                    w = ttk.Combobox(self, textvariable=var, values=kind, width=12, state="readonly")
+                else:
+                    w = tk.Entry(self, textvariable=var, width=30)
+                w.grid(row=i, column=1, sticky="w", padx=10)
+            self.v[key] = var
+        tk.Label(self, text=lang["set_note"], fg="#555555", wraplength=460, justify="left").grid(row=len(rows), column=0, columnspan=2, sticky="w", padx=10, pady=8)
+        tk.Button(self, text=lang["dlg_save"], command=self.ok, bg="#d5e8d4", width=14).grid(row=len(rows) + 1, column=0, columnspan=2, pady=10)
+
+    def ok(self):
+        self.result = {k: var.get() for k, var in self.v.items()}
+        self.destroy()
+
 class RadioApp:
     def __init__(self, root):
         self.root = root
-        self.current_lang = "DE"
         self.base_dir = os.path.dirname(os.path.abspath(__file__))
+        self.settings_path = os.path.join(self.base_dir, "amtx_settings.json")
+        self.settings = dict(DEFAULT_SETTINGS)
+        self.load_settings()
+        self.current_lang = self.settings["lang"] if self.settings["lang"] in LANGUAGES else "DE"
         self.station_db = self.load_stations_db()
         self.main_proc = None
 
@@ -205,6 +311,10 @@ class RadioApp:
         sender_menu.add_command(label=lang["menu_del"], command=self.delete_entry)
         self.menubar.add_cascade(label=lang["menu_sender"], menu=sender_menu)
 
+        mod_menu = tk.Menu(self.menubar, tearoff=0)
+        mod_menu.add_command(label=lang["menu_settings"], command=self.open_settings)
+        self.menubar.add_cascade(label=lang["menu_mod"], menu=mod_menu)
+
         lang_menu = tk.Menu(self.menubar, tearoff=0)
         lang_menu.add_command(label="Deutsch", command=lambda: self.set_language("DE"))
         lang_menu.add_command(label="English", command=lambda: self.set_language("EN"))
@@ -215,7 +325,36 @@ class RadioApp:
 
     def set_language(self, code):
         self.current_lang = code
+        self.settings["lang"] = code
+        self.save_settings()
         self.update_ui_language()
+
+    def load_settings(self):
+        try:
+            with open(self.settings_path, "r", encoding="utf-8") as f:
+                self.settings.update(json.load(f))
+        except (OSError, ValueError):
+            pass
+
+    def save_settings(self):
+        try:
+            with open(self.settings_path, "w", encoding="utf-8") as f:
+                json.dump(self.settings, f, indent=2, ensure_ascii=False)
+        except OSError:
+            pass
+
+    def open_settings(self):
+        d = SettingsDialog(self.root, self.settings, self.current_lang); self.root.wait_window(d)
+        if d.result:
+            self.settings.update(d.result); self.save_settings()
+
+    def env(self):
+        s = self.settings
+        e = dict(os.environ)
+        e.update({"SDR_DAC_BITS": str(s["bits"]), "SDR_DAC_UNSIGNED": "true" if s["unsigned"] else "false",
+                  "SDR_SAMPLERATE": str(s["rate"]), "SDR_IP": str(s["sdr_ip"]).strip(), "SDR_PORT": str(s["sdr_port"]).strip(),
+                  "SDR_REMOTE_FL2k": "true" if s["remote"] else "false"})
+        return e
 
     def check_status(self):
         try:
@@ -285,8 +424,9 @@ class RadioApp:
         script = os.path.join(self.base_dir, "start_sender.sh")
         cmd_str = f"/bin/bash '{script}' {' '.join(args)}"
         try:
-            self.main_proc = subprocess.Popen(["xterm", "-T", "AM-Broadcaster", "-e", "/bin/bash", "-c", cmd_str])
-            subprocess.Popen(["xterm", "-T", "fl2k_tcp DAC Transfer", "-e", "/bin/bash", "-c", "sudo ./start_fl2k.sh"])
+            self.main_proc = subprocess.Popen(["xterm", "-T", "AM-Broadcaster", "-e", "/bin/bash", "-c", cmd_str], env=self.env())
+            if self.settings["fl2k_auto"]:
+                subprocess.Popen(["xterm", "-T", "fl2k_tcp DAC Transfer", "-e", "/bin/bash", "-c", self.settings["fl2k_cmd"]])
         except Exception as e: messagebox.showerror(LANGUAGES[self.current_lang]["err_title"], str(e))
 
     def stop_all(self):
